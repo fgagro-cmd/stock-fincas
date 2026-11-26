@@ -3,7 +3,7 @@
    Todo se guarda en el propio móvil (IndexedDB) y funciona sin conexión.
    El código no lleva datos: en un móvil nuevo se restaura desde la hoja de Google o un fichero. */
 
-const APP_VERSION = '2.9.2';
+const APP_VERSION = '2.9.3';
 const APP_NAME = 'Gestión fincas';
 
 /* ---------- Listas fijas (todo con tilde: mismo lenguaje en el histórico, la app y Cuentas fincas) ---------- */
@@ -435,13 +435,13 @@ function openMovForm(orig, opts = {}) {
     pre = { horas: h != null, precio: pr != null };
   }
   const f = orig
-    ? { fecha: orig.fecha, categoria: orig.categoria, tipo: orig.tipo, tipo2: orig.tipo2 || '', finca: orig.finca, desc: orig.producto ? '' : orig.desc, producto: orig.producto || '', cantidad: fmtIn(orig.cantidad), precio: fmtIn(orig.precio), importe: fmtIn(orig.importe, 4), edited: 'precio' }
+    ? { fecha: orig.fecha, campana: String(orig.campana ?? state.settings.campana), categoria: orig.categoria, tipo: orig.tipo, tipo2: orig.tipo2 || '', finca: orig.finca, desc: orig.producto ? '' : orig.desc, producto: orig.producto || '', cantidad: fmtIn(orig.cantidad), precio: fmtIn(orig.precio), importe: fmtIn(orig.importe, 4), edited: 'precio' }
     : tarea
       ? (() => {
         const h = tarea.horas > 0 ? tarea.horas : null, p = ultimoPrecioTarea(tarea.tipo, tarea.tipo2);
-        return { fecha: todayISO(), categoria: 'Tarea', tipo: tarea.tipo, tipo2: tarea.tipo2 || '', finca: tarea.finca, desc: tarea.titulo, producto: '', cantidad: h != null ? fmtIn(h) : '', precio: p != null ? fmtIn(p) : '', importe: h != null && p != null ? fmtIn(h * p, 4) : '', edited: 'precio' };
+        return { fecha: todayISO(), campana: String(state.settings.campana), categoria: 'Tarea', tipo: tarea.tipo, tipo2: tarea.tipo2 || '', finca: tarea.finca, desc: tarea.titulo, producto: '', cantidad: h != null ? fmtIn(h) : '', precio: p != null ? fmtIn(p) : '', importe: h != null && p != null ? fmtIn(h * p, 4) : '', edited: 'precio' };
       })()
-      : { fecha: todayISO(), categoria: ui.lastCat, tipo: ui.lastTipo, tipo2: '', finca: '', desc: '', producto: '', cantidad: '', precio: '', importe: '', edited: 'precio' };
+      : { fecha: todayISO(), campana: String(state.settings.campana), categoria: ui.lastCat, tipo: ui.lastTipo, tipo2: '', finca: '', desc: '', producto: '', cantidad: '', precio: '', importe: '', edited: 'precio' };
   const sinStock = !!(orig && orig.hist && !orig.producto); // línea del histórico del Excel: no mueve stock
   const body = openSheet(tarea ? 'Terminar tarea' : isNew ? 'Nuevo registro' : 'Editar registro', '<div id="mf"></div>');
   const box = $('#mf', body);
@@ -456,7 +456,10 @@ function openMovForm(orig, opts = {}) {
     box.innerHTML = `
       ${tarea ? `<div class="notice"><b>${esc(tarea.titulo)}</b><p class="small">Revisa la fecha, las horas reales${pre.horas ? ' (están puestas las previstas)' : ''} y el precio por hora${pre.precio ? ' (el del último registro igual)' : ''}. Al guardar pasa a Actividad y sale de Organización.</p></div>` : ''}
       ${sinStock ? '<p class="hint" style="margin-top:0">Línea del histórico del Excel: no mueve stock.</p>' : ''}
-      <label class="fld"><span>Fecha</span><input id="mFe" type="date" value="${f.fecha}"></label>
+      <div class="grid2">
+        <label class="fld"><span>Fecha</span><input id="mFe" type="date" value="${f.fecha}"></label>
+        <label class="fld"><span>Campaña</span><input id="mCa" type="text" inputmode="numeric" maxlength="4" value="${esc(f.campana)}"></label>
+      </div>
       <div class="fld"><span>Categoría</span><div class="chips" data-k="categoria">${CATEGORIAS.map((c) => `<button type="button" class="chip" data-v="${c}" aria-pressed="${f.categoria === c}">${c}</button>`).join('')}</div></div>
       <div class="fld"><span>Tipo</span><div class="chips wrap" data-k="tipo">${TIPOS[f.categoria].map((t) => `<button type="button" class="chip" data-v="${esc(t)}" aria-pressed="${f.tipo === t}">${esc(t)}</button>`).join('')}</div></div>
       ${f.categoria === 'Tarea' ? `<div class="fld"><span>Tipo 2</span><div class="chips wrap" data-k="tipo2">${TIPO2.map((t) => `<button type="button" class="chip" data-v="${t}" aria-pressed="${f.tipo2 === t}">${t}</button>`).join('')}</div></div>` : ''}
@@ -474,6 +477,7 @@ function openMovForm(orig, opts = {}) {
         <button class="btn primary" id="mSave">Guardar</button>
       </div>`}`;
     $('#mFe', box).onchange = (e) => { f.fecha = e.target.value; };
+    $('#mCa', box).oninput = (e) => { f.campana = e.target.value.trim(); };
     const de = $('#mDe', box); if (de) de.oninput = (e) => { f.desc = e.target.value; };
     const pr = $('#mPr', box);
     if (pr) pr.onchange = (e) => {
@@ -505,6 +509,8 @@ function openMovForm(orig, opts = {}) {
 
   const save = (again) => {
     if (!f.fecha) return toast('Indica la fecha', true);
+    const camp = parseInt(f.campana, 10);
+    if (!(String(camp) === f.campana && camp >= 2000 && camp <= 2100)) return toast('Campaña no válida: escribe un año, por ejemplo 2026', true);
     if (!f.finca) return toast('Elige la finca', true);
     const stockMode = isStockMode(f.categoria, f.tipo) && !sinStock;
     if (stockMode && !f.producto) return toast('Elige el producto', true);
@@ -512,12 +518,12 @@ function openMovForm(orig, opts = {}) {
     if (a.error) return toast(a.error, true);
     const prod = stockMode ? state.productos.find((p) => p.id === f.producto) : null;
     const base = {
-      fecha: f.fecha, categoria: f.categoria, tipo: f.tipo, tipo2: f.categoria === 'Tarea' ? f.tipo2 : '', finca: f.finca,
+      fecha: f.fecha, campana: camp, categoria: f.categoria, tipo: f.tipo, tipo2: f.categoria === 'Tarea' ? f.tipo2 : '', finca: f.finca,
       desc: prod ? prod.nombre : (f.desc.trim() || f.tipo), producto: prod ? prod.id : null,
       cantidad: a.cantidad, precio: a.precio, importe: a.importe,
     };
     const ok = commit((c) => {
-      if (isNew) c.movs.push({ id: uid(), ts: Date.now(), campana: c.settings.campana, ...base });
+      if (isNew) c.movs.push({ id: uid(), ts: Date.now(), ...base });
       else Object.assign(c.movs.find((s) => s.id === orig.id), base);
       if (tarea) {
         const t0 = c.tareas.find((t) => t.id === tarea.id);
@@ -1534,7 +1540,7 @@ async function shareOrDownloadBackup() {
 }
 function openSettings() {
   const body = openSheet('Ajustes', `
-    <label class="fld"><span>Campaña que se anota en los registros nuevos</span><input id="sC" type="text" inputmode="numeric" value="${esc(state.settings.campana)}"></label>
+    <label class="fld"><span>Campaña que sale puesta en los registros nuevos (se puede cambiar en cada registro)</span><input id="sC" type="text" inputmode="numeric" value="${esc(state.settings.campana)}"></label>
     <div class="actions"><button class="btn" id="sSaveC">Guardar campaña</button></div>
     <div class="sep"></div>
     <h3>Maestros de fincas y productos</h3>

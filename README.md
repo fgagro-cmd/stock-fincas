@@ -20,6 +20,8 @@ Settings → Pages → rama `main`, carpeta `/ (root)`. Después abrir la direcc
 ## Actividad
 Cada registro es un gasto, una tarea o un ingreso. Los gastos de productos con stock necesitan producto y cantidad. El resto admite solo el total (por ejemplo, la liquidación de una cosecha, con cantidad 0) o solo la cantidad (por ejemplo, los kilos recogidos, con importe 0), y cantidades negativas para descuentos o ajustes.
 
+La **campaña** sale puesta con la de Ajustes (el año en curso), pero se puede cambiar en cada registro al apuntarlo o editarlo (desde la v2.9.3).
+
 ## Organización (tareas pendientes)
 Pestaña «Organización» (desde la v2.6.0): lo que hay que hacer en las fincas en las próximas semanas. Cada tarea lleva: tarea, tipo (los de Tarea de Actividad), quién la hace (con maquinaria, sin maquinaria o contratado), finca, prioridad (Alta, Media, Baja), fecha límite, horas previstas, estado (Pendiente o Empezada con su %) y nota.
 - Lista ordenada: primero las vencidas (en rojo), luego por prioridad y fecha límite. Filtros por finca y prioridad. Arriba: nº de tareas, vencidas, empezadas y horas por delante (horas previstas menos lo ya avanzado).
