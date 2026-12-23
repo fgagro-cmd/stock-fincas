@@ -8,6 +8,7 @@
  *   Stock           -> stock, precio medio y valor por producto
  *   Tareas          -> tareas pendientes de Organización (desde la 2.9.1), para la Vista única
  *   Tareas hechas   -> tareas terminadas: semana prevista, día real, en plazo y horas reales
+ *   Tratamientos    -> fitosanitarios y herbicidas (desde la 3.0.0): una fila por producto, para el cuaderno de campo
  *   _copia          -> copia completa para poder restaurar la app (oculta; no tocar)
  *
  * Pestañas que escribe la app Cuentas fincas (sí puedes mirarlas; mejor cambiarlas desde la app):
@@ -29,6 +30,7 @@ const CAB_ENTRADAS = ['Fecha', 'Producto', 'Categoría', 'Cantidad', 'Precio uni
 const CAB_STOCK = ['Producto', 'Categoría', 'Stock', 'Precio medio', 'Valor'];
 const CAB_PRESUP = ['Campaña', 'Finca ID', 'Finca', 'Concepto', 'Descripción', 'Valor', 'Actualizado'];
 const CAB_PARAM = ['Clave', 'Valor', 'Descripción'];
+const CAB_TRAT = ['Fecha', 'Finca', 'ID finca', 'Cultivo', 'Superficie tratada (ha)', 'Tipo', 'Plaga o hierba', 'Producto', 'Nº registro', 'Materia activa', 'Fitosanitario', 'Cantidad total', 'Unidad', 'Dosis por ha', 'Caldo total (L)', 'Caldo (L/ha)', 'Plazo de seguridad (días)', 'Justificación', 'Eficacia', 'Equipo', 'Aplicador', 'Observaciones', 'Descontado del stock', 'Origen', 'Estado', 'Registrado el', 'ID tratamiento'];
 const CAL_NOMBRE = 'Fincas';
 const CAL_AVISO_MIN = 960; // minutos antes de las 00:00 del día límite: 16 h = la víspera a las 8:00
 const PRIO_ICONO = { Alta: '🔴', Media: '🟠', Baja: '🟢' };
@@ -110,13 +112,19 @@ function sincronizar(req) {
       req.hechasTabla.map(function (r) { const x = r.slice(); [0, 1, 10].forEach(function (i) { if (x[i]) x[i] = aFecha(x[i]); }); return x; }),
       ['dd/mm/yyyy', 'dd/mm/yyyy', null, null, null, null, null, null, '#,##0.0', '#,##0.0', 'dd/mm/yyyy', null]);
   }
+  if (Array.isArray(req.tratTabla)) {
+    // Los textos van como texto: que Sheets no convierta un nº de registro en número ni en fecha
+    escribirTabla('Tratamientos', CAB_TRAT,
+      req.tratTabla.map(function (r) { const x = r.map(function (v, i) { return typeof v === 'string' && i !== 0 && i !== 25 && v ? "'" + v : v; }); x[0] = aFecha(x[0]); if (x[25]) x[25] = aFecha(x[25]); return x; }),
+      ['dd/mm/yyyy', null, null, null, '#,##0.00', null, null, null, null, null, null, '#,##0.###', null, '#,##0.00#', '#,##0', '#,##0', null, null, null, null, null, null, null, null, null, 'dd/mm/yyyy', null]);
+  }
   guardarCopia(String(req.estado || ''), new Date().toISOString());
 
   // La pestaña «Salidas» era el espejo antiguo: la sustituye «Tabla principal».
   const vieja = libro().getSheetByName(HOJAS.antigua);
   if (vieja) libro().deleteSheet(vieja);
 
-  const res = { ok: true, lineas: tabla.length, entradas: entradas.length, productos: stock.length - 1, fecha: new Date().toISOString() };
+  const res = { ok: true, lineas: tabla.length, entradas: entradas.length, productos: stock.length - 1, tratamientos: Array.isArray(req.tratTabla) ? req.tratTabla.length : null, fecha: new Date().toISOString() };
   // El calendario va el último y aparte: si falla (por ejemplo, falta el permiso), la hoja ya está guardada.
   if (Array.isArray(req.tareas)) {
     try { res.calendario = sincronizarCalendario(req.tareas); }

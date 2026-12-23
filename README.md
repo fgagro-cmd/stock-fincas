@@ -28,6 +28,19 @@ Pestaña «Organización» (desde la v2.6.0): lo que hay que hacer en las fincas
 - Al terminarla: ábrela → «Terminada → pasar a Actividad». Se abre el registro de Actividad ya relleno (hoy, finca, tipo, quién, descripción, horas previstas y el precio por hora del último registro igual); se corrigen las horas reales y se guarda. Solo entonces la tarea desaparece de Organización. Si cierras sin guardar, sigue pendiente.
 - Las tareas no cuentan en las cuentas ni en el stock. Viajan con los datos (copia en fichero y pestaña _copia de la hoja), pero no tienen pestaña propia en la hoja.
 
+## Tratamientos (desde la v3.0.0)
+Registro de fitosanitarios y herbicidas de las fincas propias, para el cuaderno de campo.
+- **Por confirmar**: las prescripciones de Asesor a tu nombre (cliente propio del maestro) desde la fecha elegida. Se leen del script de Asesor (acción «estado»); en el móvil solo se guardan las tuyas, nada de los clientes. Al confirmar se pone la fecha real, la finca, la superficie y el caldo total; la app calcula la cantidad de cada producto (dosis por 1000 L × caldo) y se puede corregir. Se guardan a la vez el tratamiento y las salidas de stock de todos sus productos, con el precio medio congelado.
+- Una receta sin finca concreta («Todas») se confirma finca a finca y queda pendiente hasta que la cierras. «Descartar» la quita de la lista y se puede recuperar.
+- La primera vez se elige qué producto del stock es cada nombre de Asesor; la app lo recuerda. «No está en mi stock» lo registra sin descontar.
+- **Tratamiento a mano**: herbicidas y lo que no venga de Asesor. «Repetir en otra finca» copia uno ya hecho.
+- **Por completar**: lo guardado al que le falta plaga o hierba, cultivo, equipo, aplicador o nº de registro, con los días que quedan de los 30 del registro electrónico (en rojo con 10 o menos).
+- **Salidas sin tratamiento**: fitosanitarios o herbicidas anotados en Actividad desde esa fecha. Se completan sin volver a descontar.
+- Las salidas de un tratamiento se corrigen o borran desde el tratamiento (también si se abren desde Actividad o Buscar). Al borrarlo, los productos vuelven al stock.
+- Las fincas del maestro a tu nombre con Propia = No (por ejemplo, un almendro que no se lleva aquí) salen solo para registrar el tratamiento: sin stock ni gasto.
+- Hoja de Google: pestaña **«Tratamientos»**, una fila por producto. Necesita el `Codigo.gs` de esta versión.
+- Conexión: Ajustes → Tratamientos desde Asesor → dirección y clave del script de la hoja «Asesor».
+
 ## Buscar (y Excel de contabilidad)
 Pestaña «Buscar» (desde la v2.5.0; sustituye a «Exportar»): busca en todos los registros, del histórico del Excel a hoy. Casilla de texto (descripción, producto, tipo, finca, fecha, campaña o importe; sin tildes ni mayúsculas; tienen que aparecer todas las palabras) y filtros de campaña, mes, finca, tipo y categoría. Cada registro se abre y se corrige como en Actividad. Muestra cuántos hay y la suma de gastos, tareas e ingresos (y la cantidad si filtras por un tipo).
 
