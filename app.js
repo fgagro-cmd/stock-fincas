@@ -3,7 +3,7 @@
    Todo se guarda en el propio móvil (IndexedDB) y funciona sin conexión.
    El código no lleva datos: en un móvil nuevo se restaura desde la hoja de Google o un fichero. */
 
-const APP_VERSION = '2.9.3';
+const APP_VERSION = '3.0.0';
 const APP_NAME = 'Gestión fincas';
 
 /* ---------- Listas fijas (todo con tilde: mismo lenguaje en el histórico, la app y Cuentas fincas) ---------- */
@@ -91,7 +91,7 @@ function persist() {
   return saveChain;
 }
 function emptyState() {
-  return { v: 6, settings: { campana: new Date().getFullYear(), lastBackup: null }, productos: [], entradas: [], movs: [], fincas: structuredClone(FINCAS_BASE), mxPend: [], tareas: [], hechas: [] };
+  return { v: 7, settings: { campana: new Date().getFullYear(), lastBackup: null }, productos: [], entradas: [], movs: [], fincas: structuredClone(FINCAS_BASE), mxPend: [], tareas: [], hechas: [], trats: [], recetas: {}, prodRec: {} };
 }
 /* v1 → v2: lista de fincas en los datos, enlace con maestros y cola de altas. No cambia ningún registro.
    v2 → v3: tipos con tilde (Fumigacion → Fumigación, etc.). Solo cambia el texto del tipo.
@@ -113,7 +113,12 @@ function migrar(s) {
   if (!Array.isArray(s.tareas)) s.tareas = [];
   // v6: registro de tareas terminadas (semana prevista y día real) para la Vista única. No cambia nada de lo anotado.
   if (!Array.isArray(s.hechas)) s.hechas = [];
-  s.v = 6;
+  // v7: pestaña Tratamientos. trats = tratamientos confirmados; recetas = prescripciones de Asesor ya cerradas ('ok') o
+  // descartadas ('no'); prodRec = qué producto del stock es cada nombre de Asesor. No cambia nada de lo anotado.
+  if (!Array.isArray(s.trats)) s.trats = [];
+  if (!s.recetas || typeof s.recetas !== 'object') s.recetas = {};
+  if (!s.prodRec || typeof s.prodRec !== 'object') s.prodRec = {};
+  s.v = 7;
   return s;
 }
 const appVacia = () => !state.productos.length && !state.movs.length && !state.entradas.length;
@@ -149,7 +154,7 @@ function commit(mutator) {
 const isStockMode = (categoria, tipo) => categoria === 'Gasto' && CAT_STOCK.includes(tipo);
 
 /* ---------- UI: estado de pantalla ---------- */
-const ui = { tab: 'salidas', orgFinca: 'todas', orgPrio: 'Todas', stockCat: 'Todas', stockMode: 'con', stockQ: '', salMes: monthOf(todayISO()), salCat: 'Todas', entMes: monthOf(todayISO()), lastCat: 'Gasto', lastTipo: 'Fertilizantes' };
+const ui = { tab: 'salidas', orgFinca: 'todas', orgPrio: 'Todas', stockCat: 'Todas', stockMode: 'con', stockQ: '', salMes: monthOf(todayISO()), salCat: 'Todas', entMes: monthOf(todayISO()), tratMes: monthOf(todayISO()), tratTipo: '', lastCat: 'Gasto', lastTipo: 'Fertilizantes' };
 
 let toastTimer;
 function toast(msg, err = false) {
@@ -222,7 +227,7 @@ function openProductSheet(id) {
   const isNew = !id;
   const m = computeStock();
   const x = isNew ? null : m.get(id);
-  const used = !isNew && (state.entradas.some((e) => e.producto === id) || state.movs.some((s) => s.producto === id));
+  const used = !isNew && (state.entradas.some((e) => e.producto === id) || state.movs.some((s) => s.producto === id) || state.trats.some((t) => t.prods.some((l) => l.pid === id)));
   const unusedAndEmpty = !isNew && !used && x.p.q0 === 0 && x.p.v0 === 0;
   const linked = !isNew && x.p.mid;
   const pend = !isNew && state.mxPend.some((a) => a.ref === id);
@@ -405,7 +410,7 @@ function renderSalidas() {
     const head = s.fecha !== lastDay ? `<li class="day">${dayLabel(s.fecha)}</li>` : ''; lastDay = s.fecha;
     const pill = s.categoria === 'Ingreso' ? 'in' : s.categoria === 'Tarea' ? 'task' : '';
     return `${head}<li><button class="row" data-id="${s.id}">
-      <div class="main"><div class="name">${esc(s.desc)}</div><div class="sub"><span class="pill ${pill}">${s.categoria}</span>${esc(s.tipo)}${s.tipo2 ? ' · ' + esc(s.tipo2) : ''} · ${esc(s.finca)}${s.hist ? ' · histórico' : ''}</div></div>
+      <div class="main"><div class="name">${esc(s.desc)}</div><div class="sub"><span class="pill ${pill}">${s.categoria}</span>${esc(s.tipo)}${s.tipo2 ? ' · ' + esc(s.tipo2) : ''} · ${esc(s.finca)}${s.hist ? ' · histórico' : ''}${s.trat ? ' · tratamiento' : ''}</div></div>
       <div class="side"><div class="big">${eur(s.importe)}</div><div class="sub">${s.cantidad ? (s.importe ? `${qty(s.cantidad)} × ${eur(s.precio)}` : `${qty(s.cantidad)} · sin importe`) : 'solo importe'}</div></div>
     </button></li>`;
   }).join('');
@@ -426,6 +431,8 @@ function renderSalidas() {
 /* opts.tarea: tarea de Organización que se termina. El formulario sale relleno con sus datos y, al guardar,
    la tarea se quita de Organización en el mismo cambio (si no se guarda, la tarea sigue pendiente). */
 function openMovForm(orig, opts = {}) {
+  // Las salidas de un tratamiento se corrigen en el tratamiento, para que stock y cuaderno digan lo mismo
+  if (orig && orig.trat) { const t = state.trats.find((x) => x.id === orig.trat); if (t) return openTratForm({ orig: t }); }
   const isNew = !orig;
   const tarea = isNew && opts.tarea ? opts.tarea : null;
   let pre = null;
@@ -463,6 +470,7 @@ function openMovForm(orig, opts = {}) {
       <div class="fld"><span>Categoría</span><div class="chips" data-k="categoria">${CATEGORIAS.map((c) => `<button type="button" class="chip" data-v="${c}" aria-pressed="${f.categoria === c}">${c}</button>`).join('')}</div></div>
       <div class="fld"><span>Tipo</span><div class="chips wrap" data-k="tipo">${TIPOS[f.categoria].map((t) => `<button type="button" class="chip" data-v="${esc(t)}" aria-pressed="${f.tipo === t}">${esc(t)}</button>`).join('')}</div></div>
       ${f.categoria === 'Tarea' ? `<div class="fld"><span>Tipo 2</span><div class="chips wrap" data-k="tipo2">${TIPO2.map((t) => `<button type="button" class="chip" data-v="${t}" aria-pressed="${f.tipo2 === t}">${t}</button>`).join('')}</div></div>` : ''}
+      ${stockMode && isNew && CAT_FITO.includes(f.tipo) ? '<div class="notice"><b>¿Es un tratamiento?</b><p class="small">Anótalo en Tratamientos: descuenta el stock igual y queda registrado para el cuaderno. No lo pongas en los dos sitios.</p><button type="button" class="btn" id="mTr">Anotar como tratamiento</button></div>' : ''}
       ${stockMode ? `
         <label class="fld"><span>Producto</span><select id="mPr"><option value="">Elige un producto…</option>${prods.map((x) => { const disabled = x.q + own <= EPS && x.p.id !== f.producto; return `<option value="${x.p.id}" ${f.producto === x.p.id ? 'selected' : ''} ${disabled ? 'disabled' : ''}>${esc(x.p.nombre)} · ${x.q + own > EPS ? qty(x.q + own) : 'sin stock'}</option>`; }).join('')}</select></label>
         ${sel ? `<p class="hint">Disponible: <b>${qty(sel.q + own)}</b>${sel.avg != null ? ` · Precio medio actual: <b>${eur(sel.avg)}</b>` : ''}. Al guardar, el precio queda fijado en esta salida.</p>` : ''}`
@@ -479,6 +487,7 @@ function openMovForm(orig, opts = {}) {
     $('#mFe', box).onchange = (e) => { f.fecha = e.target.value; };
     $('#mCa', box).oninput = (e) => { f.campana = e.target.value.trim(); };
     const de = $('#mDe', box); if (de) de.oninput = (e) => { f.desc = e.target.value; };
+    const mt = $('#mTr', box); if (mt) mt.onclick = () => { ui.tratTipo = f.tipo === 'Herbicidas' ? 'Herbicida' : 'Fitosanitario'; ui.tab = 'tratamientos'; reopenSheet(() => { renderAll(); openTratForm(); }); };
     const pr = $('#mPr', box);
     if (pr) pr.onchange = (e) => {
       f.producto = e.target.value;
@@ -933,6 +942,7 @@ function syncPayload() {
   const nomF = (c) => fincaByCode(c)?.name ?? c;
   out.tareasTabla = [...state.tareas].sort((a, b) => (a.limite || '9999').localeCompare(b.limite || '9999')).map((t) => [t.limite || '', t.tipo, t.tipo2 || '', t.prioridad, t.titulo, nomF(t.finca), t.horas || 0, t.estado, t.estado === 'Empezada' ? (t.pct || 0) : 0, t.ts ? new Date(t.ts).toISOString().slice(0, 10) : '', t.id]);
   out.hechasTabla = [...(state.hechas || [])].sort((a, b) => b.hecha.localeCompare(a.hecha)).map((h) => [h.hecha, h.limite || '', h.limite ? (h.hecha <= h.limite ? 'Sí' : 'No') : '', h.tipo, h.tipo2 || '', h.prioridad, h.titulo, nomF(h.finca), h.horas || 0, h.horasReales || 0, h.creada || '', h.id]);
+  out.tratTabla = tratTabla(); // desde 3.0.0: pestaña «Tratamientos»
   // Tareas de Organización para el calendario «Fincas» de Google (solo si está activado)
   if (sync.cal) out.tareas = state.tareas.map((t) => ({ id: t.id, titulo: t.titulo, tipo: t.tipo, quien: t.tipo2 || '', finca: fincaByCode(t.finca)?.name ?? t.finca, prioridad: t.prioridad, limite: t.limite || '', horas: t.horas || 0, estado: t.estado, pct: t.pct || 0, nota: t.nota || '' }));
   return out;
@@ -946,6 +956,7 @@ async function runSync() {
     if (!r.ok) throw new Error(r.error === 'clave' ? 'La clave no coincide con la del script' : (r.error || 'Error del receptor'));
     sync.lastOk = new Date().toISOString(); sync.lastError = '';
     sync.calMsg = calMensaje(r.calendario);
+    sync.tratSin = r.tratamientos === undefined; // script anterior a la 3.0.0: no escribe la pestaña «Tratamientos»
     if (syncRev === rev) sync.dirty = false;
   } catch (e) {
     sync.lastError = e.message || String(e); sync.dirty = true;
@@ -991,7 +1002,7 @@ function drawSync(box) {
   if (syncOn()) {
     box.innerHTML = `
       <p class="small" id="syncLine">${esc(syncStatusText())}</p>
-      <p class="small">Cada cambio se envía solo a tu hoja de Google (pestañas Tabla principal, Entradas y Stock). Sin conexión se queda pendiente y se envía al volver.</p>
+      <p class="small">Cada cambio se envía solo a tu hoja de Google (pestañas Tabla principal, Entradas, Stock y Tratamientos). Sin conexión se queda pendiente y se envía al volver.</p>
       <div class="fld"><span>Tareas de Organización en Google Calendar (calendario «Fincas»)</span><div class="chips" id="calSw"><button type="button" class="chip" data-v="1" aria-pressed="${sync.cal}">Sí</button><button type="button" class="chip" data-v="0" aria-pressed="${!sync.cal}">No</button></div></div>
       <p class="small" id="calLine">${esc(calStatusText())}</p>
       <p class="small">Cada tarea con fecha límite aparece como evento de todo el día, con aviso la víspera a las 8:00. Las tareas sin fecha no salen. Lo que cambies en Calendar se rehace: manda la app.</p>
@@ -1142,6 +1153,8 @@ function aplicarStock(c, plan, ix, { unir = false, nuevasFin = true } = {}) {
       queda.q0 = round(queda.q0 + x.q0, 6); queda.v0 = round(queda.v0 + x.v0, 6);
       c.entradas.forEach((e) => { if (e.producto === x.id) e.producto = queda.id; });
       c.movs.forEach((s) => { if (s.producto === x.id) { s.producto = queda.id; s.desc = queda.nombre; s.tipo = s.categoria === 'Gasto' ? queda.categoria : s.tipo; } });
+      (c.trats || []).forEach((t) => t.prods.forEach((l) => { if (l.pid === x.id) l.pid = queda.id; }));
+      Object.values(c.prodRec || {}).forEach((l) => { if (l.pid === x.id) l.pid = queda.id; });
       c.productos = c.productos.filter((p) => p.id !== x.id); r.unidos++;
     }
   }
@@ -1152,7 +1165,7 @@ function aplicarStock(c, plan, ix, { unir = false, nuevasFin = true } = {}) {
   }
   // Fincas retiradas del maestro: sin registros se quitan; con registros se ocultan (los registros no se tocan)
   for (const code of plan.retirarFin) {
-    if (c.movs.some((s) => s.finca === code)) { const f = c.fincas.find((x) => x.code === code); if (f && f.activa !== false) { f.activa = false; r.fin++; } }
+    if (c.movs.some((s) => s.finca === code) || (c.trats || []).some((t) => t.finca === code)) { const f = c.fincas.find((x) => x.code === code); if (f && f.activa !== false) { f.activa = false; r.fin++; } }
     else { c.fincas = c.fincas.filter((x) => x.code !== code); r.fin++; }
   }
   if (nuevasFin) for (const mid of plan.nuevasFin) {
@@ -1549,6 +1562,9 @@ function openSettings() {
     <h3>Entradas automáticas desde Ventas</h3>
     <div id="vtBox"></div>
     <div class="sep"></div>
+    <h3>Tratamientos desde Asesor</h3>
+    <div id="asBox"></div>
+    <div class="sep"></div>
     <h3>Copia automática en Google Sheets</h3>
     <div id="syncBox"></div>
     <div class="sep"></div>
@@ -1567,6 +1583,7 @@ function openSettings() {
   drawSync($('#syncBox', body));
   drawMx($('#mxBox', body));
   drawVt($('#vtBox', body));
+  drawAs($('#asBox', body));
   $('#sSaveC', body).onclick = () => {
     const n = parseInt($('#sC', body).value, 10);
     if (!(n >= 2000 && n <= 2100)) return toast('Escribe un año válido, por ejemplo 2026', true);
@@ -1676,9 +1693,10 @@ function renderAll() {
   $('#totalValor').textContent = eur(totalValor(m));
   document.querySelectorAll('.tab').forEach((b) => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   renderSyncStatus(); renderMxStatus();
-  $('#fabLabel').textContent = ui.tab === 'stock' ? 'Producto nuevo' : ui.tab === 'entradas' ? 'Nueva entrada' : ui.tab === 'organizacion' ? 'Nueva tarea' : 'Nuevo registro';
+  $('#fabLabel').textContent = ui.tab === 'stock' ? 'Producto nuevo' : ui.tab === 'entradas' ? 'Nueva entrada' : ui.tab === 'organizacion' ? 'Nueva tarea' : ui.tab === 'tratamientos' ? 'Tratamiento a mano' : 'Nuevo registro';
   $('#fab').style.display = ui.tab === 'buscar' ? 'none' : '';
-  if (ui.tab === 'stock') renderStock(); else if (ui.tab === 'entradas') renderEntradas(); else if (ui.tab === 'organizacion') renderOrganizacion(); else if (ui.tab === 'buscar') renderBuscar(); else renderSalidas();
+  if (ui.tab === 'stock') renderStock(); else if (ui.tab === 'entradas') renderEntradas(); else if (ui.tab === 'organizacion') renderOrganizacion(); else if (ui.tab === 'tratamientos') renderTratamientos(); else if (ui.tab === 'buscar') renderBuscar(); else renderSalidas();
+  pintarGlobo();
   if (appVacia()) {
     $('#view').insertAdjacentHTML('afterbegin', `<div class="notice"><b>Este móvil todavía no tiene datos</b><p class="small">La app ya no lleva el stock dentro. Restáuralo una vez desde Ajustes: «Copia automática en Google Sheets» → «Restaurar desde la hoja», o «Restaurar desde fichero» con la copia guardada en Drive (Apps › Copia de seguridad).</p><button class="btn primary" id="goAj">Abrir Ajustes</button></div>`);
     $('#goAj').onclick = openSettings;
@@ -1689,22 +1707,22 @@ function renderAll() {
 async function init() {
   document.querySelectorAll('.tab').forEach((b) => b.onclick = () => { ui.tab = b.dataset.tab; window.scrollTo(0, 0); renderAll(); });
   $('#btnSettings').onclick = openSettings;
-  $('#fab').onclick = () => { if (ui.tab === 'stock') openProductSheet(null); else if (ui.tab === 'entradas') openEntradaForm(null); else if (ui.tab === 'organizacion') openTareaForm(null); else openMovForm(null); };
+  $('#fab').onclick = () => { if (ui.tab === 'stock') openProductSheet(null); else if (ui.tab === 'entradas') openEntradaForm(null); else if (ui.tab === 'organizacion') openTareaForm(null); else if (ui.tab === 'tratamientos') openTratForm(); else openMovForm(null); };
   await loadSync();
   $('#syncStatus').onclick = openSettings;
   $('#mxStatus').onclick = () => openEnlace();
-  window.addEventListener('online', () => { if (sync.dirty) runSync(); else renderSyncStatus(); if (mxOn() && state.mxPend.length) refreshMx({ auto: true }); if (vtOn()) refreshVentas({ auto: true }); });
+  window.addEventListener('online', () => { if (sync.dirty) runSync(); else renderSyncStatus(); if (mxOn() && state.mxPend.length) refreshMx({ auto: true }); if (vtOn()) refreshVentas({ auto: true }); if (asOn()) refreshAsesor({ auto: true }); });
   window.addEventListener('offline', renderSyncStatus);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     if (sync.dirty) runSync();
-    (async () => { if (mxOn()) await refreshMx({ auto: true }); if (vtOn()) refreshVentas({ auto: true }); })();
+    (async () => { if (mxOn()) await refreshMx({ auto: true }); if (vtOn()) await refreshVentas({ auto: true }); if (asOn()) refreshAsesor({ auto: true }); })();
   });
   setInterval(renderSyncStatus, 60000);
   try {
     let s = await dbGet('state');
     if (!s) { s = emptyState(); await dbSet('state', s); }
-    else if (!s.v || s.v < 6) {
+    else if (!s.v || s.v < 7) {
       const antes = JSON.stringify(s.movs || []);
       migrar(s); await dbSet('state', s);
       if (JSON.stringify(s.movs) !== antes && syncOn()) { sync.dirty = true; saveSync(); } // que la Tabla principal recoja el cambio
@@ -1714,10 +1732,10 @@ async function init() {
     state = emptyState();
     toast('Este navegador no permite guardar datos: lo que anotes se perderá al cerrar', true);
   }
-  await loadMx(); await loadVt();
+  await loadMx(); await loadVt(); await loadAs();
   renderAll();
   if (syncOn() && sync.dirty) setTimeout(runSync, 1500);
-  setTimeout(async () => { if (mxOn()) await refreshMx({ auto: true }); if (vtOn()) refreshVentas({ auto: true }); }, 2000);
+  setTimeout(async () => { if (mxOn()) await refreshMx({ auto: true }); if (vtOn()) await refreshVentas({ auto: true }); if (asOn()) refreshAsesor({ auto: true }); }, 2000);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
