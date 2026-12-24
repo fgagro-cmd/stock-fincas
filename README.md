@@ -34,7 +34,8 @@ Registro de fitosanitarios y herbicidas de las fincas propias, para el cuaderno 
 - Una receta sin finca concreta («Todas») se confirma finca a finca y queda pendiente hasta que la cierras. «Descartar» la quita de la lista y se puede recuperar.
 - La primera vez se elige qué producto del stock es cada nombre de Asesor; la app lo recuerda. «No está en mi stock» lo registra sin descontar.
 - **Tratamiento a mano**: herbicidas y lo que no venga de Asesor. «Repetir en otra finca» copia uno ya hecho.
-- **Por completar**: lo guardado al que le falta plaga o hierba, cultivo, equipo, aplicador o nº de registro, con los días que quedan de los 30 del registro electrónico (en rojo con 10 o menos).
+- **Por completar**: lo guardado al que le falta plaga o hierba, cultivo, equipo, aplicador o nº de registro (y, desde la 3.1.0, la eficacia a los 10 días), con los días que quedan de los 30 del registro electrónico (en rojo con 10 o menos).
+- **Hora de inicio y estado BBCH** (3.1.0, opcionales): llegan a la hoja delante de las observaciones, sin cambiar el script.
 - **Salidas sin tratamiento**: fitosanitarios o herbicidas anotados en Actividad desde esa fecha. Se completan sin volver a descontar.
 - Las salidas de un tratamiento se corrigen o borran desde el tratamiento (también si se abren desde Actividad o Buscar). Al borrarlo, los productos vuelven al stock.
 - Las fincas del maestro a tu nombre con Propia = No (por ejemplo, un almendro que no se lleva aquí) salen solo para registrar el tratamiento: sin stock ni gasto.

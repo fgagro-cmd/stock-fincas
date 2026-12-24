@@ -12,6 +12,7 @@ const CAT_FITO = ['Fitosanitarios', 'Herbicidas'];
 const TRAT_PLAZO = 30;      // días que hay para tener el registro en formato electrónico
 const TRAT_AVISO = 10;      // cuando quedan estos días o menos, sale en rojo
 const EFICACIAS = ['Buena', 'Regular', 'Mala'];
+const EFICACIA_DIAS = 10;   // la eficacia es dato obligatorio del cuaderno, pero se valora pasados unos días
 const JUSTIF = ['Umbral superado', 'Síntomas o daños', 'Preventivo', 'Prescripción del asesor'];
 
 /* ---------- Conexión con Asesor (solo lectura) ----------
@@ -100,6 +101,7 @@ function faltaEn(t) {
   if (!t.aplicador) f.push('aplicador');
   const sinReg = t.prods.filter((l) => lineaFito(l) && !l.reg).length;
   if (sinReg) f.push(sinReg === 1 ? 'nº de registro' : `nº de registro de ${sinReg} productos`);
+  if (!t.eficacia && t.prods.some(lineaFito) && diasPasados(t.fecha) >= EFICACIA_DIAS) f.push('valorar la eficacia');
   return f;
 }
 const diasPasados = (iso) => -diasHasta(iso);
@@ -216,7 +218,7 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
   const camp = String(state.settings.campana);
   let f;
   if (orig) f = { ...structuredClone(orig), campana: String(orig.campana), ha: fmtIn(orig.ha, 4), caldo: orig.caldo ? fmtIn(orig.caldo, 1) : '', prods: deOrig(orig) };
-  else if (copia) f = { ...structuredClone(copia), id: null, receta: null, fecha: '', finca: '', cultivos: [], ha: '', caldo: '', campana: camp, eficacia: '', prods: deOrig(copia).map((l) => ({ ...l, mov: null, cant: '', manual: false })) };
+  else if (copia) f = { ...structuredClone(copia), id: null, receta: null, fecha: '', finca: '', cultivos: [], ha: '', caldo: '', campana: camp, eficacia: '', hora: '', bbch: '', prods: deOrig(copia).map((l) => ({ ...l, mov: null, cant: '', manual: false })) };
   else if (receta) {
     f = { fecha: '', campana: camp, finca: fincaDeReceta(receta), cultivos: receta.cultivo ? [receta.cultivo] : [], ha: '', tipo: 'Fitosanitario', problema: receta.problema, caldo: '', equipo: '', aplicador: '', justif: 'Prescripción del asesor', plazo: receta.plazo, eficacia: '', obs: '', receta: receta.id, prods: receta.prods.map((p) => linea(p.nombre, p.mid, p.dv, p.du)) };
     if (f.finca && hechosDe(receta.id).some((t) => t.finca === f.finca)) f.finca = '';
@@ -318,9 +320,13 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
         <label class="fld"><span>Plazo de seguridad (días)</span><input id="rPl" type="text" value="${esc(f.plazo)}" placeholder="Días o NP" autocomplete="off"></label>
         <label class="fld"><span>Justificación</span><select id="rJu"><option value="">Sin poner</option>${[...new Set([...JUSTIF, ...(f.justif ? [f.justif] : [])])].map((j) => `<option ${f.justif === j ? 'selected' : ''}>${esc(j)}</option>`).join('')}</select></label>
       </div>
-      <div class="fld"><span>Eficacia (puedes ponerla más adelante)</span><div class="chips" id="rEf">${EFICACIAS.map((e) => `<button type="button" class="chip" data-v="${e}" aria-pressed="${f.eficacia === e}">${e}</button>`).join('')}</div></div>
+      <div class="fld"><span>Eficacia (obligatoria; se te pedirá a los ${EFICACIA_DIAS} días)</span><div class="chips" id="rEf">${EFICACIAS.map((e) => `<button type="button" class="chip" data-v="${e}" aria-pressed="${f.eficacia === e}">${e}</button>`).join('')}</div></div>
+      <div class="grid2">
+        <label class="fld"><span>Hora de inicio</span><input id="rHo" type="time" value="${esc(f.hora || '')}"></label>
+        <label class="fld"><span>Estado BBCH</span><input id="rBb" type="text" inputmode="numeric" value="${esc(f.bbch || '')}" placeholder="Opcional" autocomplete="off"></label>
+      </div>
       <label class="fld"><span>Observaciones</span><textarea id="rOb" rows="2" placeholder="Opcional">${esc(f.obs)}</textarea></label>
-      ${receta ? `<div class="fld"><span>¿Queda otra finca por hacer con esta receta?</span><div class="chips" id="rQu"><button type="button" class="chip" data-v="1" aria-pressed="${quedaFinca}">Sí, déjala pendiente</button><button type="button" class="chip" data-v="0" aria-pressed="${!quedaFinca}">No, ciérrala</button></div></div>` : ''}
+      ${receta ? `<div class="fld"><span>¿Queda otra finca u otro día por hacer con esta receta?</span><div class="chips" id="rQu"><button type="button" class="chip" data-v="1" aria-pressed="${quedaFinca}">Sí, déjala pendiente</button><button type="button" class="chip" data-v="0" aria-pressed="${!quedaFinca}">No, ciérrala</button></div></div>` : ''}
       <div class="actions"><button class="btn primary" id="rOk">${orig ? 'Guardar' : sueltas ? 'Guardar tratamiento' : receta ? 'Confirmar tratamiento' : 'Guardar tratamiento'}</button></div>
       ${receta ? `<div class="actions"><button class="btn" id="rNo">${hechas.length ? 'No quedan más fincas: cerrar la receta' : 'Descartar: no se hizo o ya está anotado'}</button></div>` : ''}
       ${orig ? '<div class="actions two"><button class="btn danger" id="rDel">Borrar</button><button class="btn" id="rCo">Repetir en otra finca</button></div>' : ''}
@@ -339,7 +345,7 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
   const enlazar = () => {
     const txt = (id, k, fn) => { $(id, box).oninput = (e) => { f[k] = e.target.value; if (fn) fn(); }; };
     $('#rFe', box).onchange = (e) => { f.fecha = e.target.value; };
-    txt('#rCa', 'campana'); txt('#rPr', 'problema'); txt('#rEq', 'equipo'); txt('#rAp', 'aplicador'); txt('#rPl', 'plazo'); txt('#rOb', 'obs');
+    txt('#rCa', 'campana'); txt('#rPr', 'problema'); txt('#rEq', 'equipo'); txt('#rAp', 'aplicador'); txt('#rPl', 'plazo'); txt('#rOb', 'obs'); txt('#rHo', 'hora'); txt('#rBb', 'bbch');
     txt('#rHa', 'ha', pintarInfo); txt('#rCd', 'caldo', () => { calcular(); pintarInfo(); });
     $('#rJu', box).onchange = (e) => { f.justif = e.target.value; };
     const ul = $('#rUl', box); if (ul) ul.onclick = () => { f.caldo = ul.textContent.replace(/^.*: /, '').replace(/ L$/, '').replace(/\./g, ''); calcular(); draw(); };
@@ -416,7 +422,7 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
         c.movs.push(m); out.mov = m.id;
         return out;
       });
-      const t = { id, ts: orig ? orig.ts : Date.now(), receta: f.receta || null, fecha: f.fecha, campana: camp, finca: f.finca, fincaNom: fincaTrat(f.finca)?.name || '', cultivos: f.cultivos, ha: round(ha, 4), tipo: f.tipo, problema: f.problema.trim(), caldo, equipo: f.equipo.trim(), aplicador: f.aplicador.trim(), justif: f.justif, plazo: String(f.plazo).trim(), eficacia: f.eficacia, obs: f.obs.trim(), prods: lineas };
+      const t = { id, ts: orig ? orig.ts : Date.now(), receta: f.receta || null, fecha: f.fecha, campana: camp, finca: f.finca, fincaNom: fincaTrat(f.finca)?.name || '', cultivos: f.cultivos, ha: round(ha, 4), tipo: f.tipo, problema: f.problema.trim(), caldo, equipo: f.equipo.trim(), aplicador: f.aplicador.trim(), justif: f.justif, plazo: String(f.plazo).trim(), eficacia: f.eficacia, hora: f.hora || '', bbch: String(f.bbch || '').trim(), obs: f.obs.trim(), prods: lineas };
       if (orig) c.trats = c.trats.map((y) => (y.id === id ? t : y)); else c.trats.push(t);
       if (receta && !quedaFinca) c.recetas[receta.id] = 'ok';
     });
@@ -431,12 +437,14 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
 }
 
 /* ---------- Copia a la hoja (pestaña «Tratamientos»): una fila por producto ---------- */
+// La hora y el BBCH van delante de las observaciones: así llegan al cuaderno sin cambiar el script de la hoja
+const obsHoja = (t) => [t.hora && 'Hora ' + t.hora, t.bbch && 'BBCH ' + t.bbch, t.obs].filter(Boolean).join(' · ');
 function tratTabla() {
   const out = [];
   for (const t of [...state.trats].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.ts - a.ts)) {
     const f = faltaEn(t), fi = fincaTrat(t.finca), est = f.length ? 'Falta: ' + f.join(', ') : 'Completo';
     for (const l of t.prods) out.push([t.fecha, nomFincaTrat(t), (fi && fi.mid) || '', t.cultivos.join(', '), t.ha, t.tipo, t.problema, nomLinea(l), l.reg || '', l.ma || '', lineaFito(l) ? 'Sí' : 'No',
-      l.cant, l.ud, round(l.cant / t.ha, 4), t.caldo || '', t.caldo ? round(t.caldo / t.ha, 0) : '', t.plazo, t.justif, t.eficacia, t.equipo, t.aplicador, t.obs, l.mov ? 'Sí' : 'No', t.receta ? 'Asesor' : 'A mano', est,
+      l.cant, l.ud, round(l.cant / t.ha, 4), t.caldo || '', t.caldo ? round(t.caldo / t.ha, 0) : '', t.plazo, t.justif, t.eficacia, t.equipo, t.aplicador, obsHoja(t), l.mov ? 'Sí' : 'No', t.receta ? 'Asesor' : 'A mano', est,
       new Date(t.ts - new Date(t.ts).getTimezoneOffset() * 60000).toISOString().slice(0, 10), t.id]);
   }
   return out;
