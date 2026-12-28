@@ -3,7 +3,7 @@
    Todo se guarda en el propio móvil (IndexedDB) y funciona sin conexión.
    El código no lleva datos: en un móvil nuevo se restaura desde la hoja de Google o un fichero. */
 
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.2.0';
 const APP_NAME = 'Gestión fincas';
 
 /* ---------- Listas fijas (todo con tilde: mismo lenguaje en el histórico, la app y Cuentas fincas) ---------- */
@@ -91,7 +91,7 @@ function persist() {
   return saveChain;
 }
 function emptyState() {
-  return { v: 7, settings: { campana: new Date().getFullYear(), lastBackup: null }, productos: [], entradas: [], movs: [], fincas: structuredClone(FINCAS_BASE), mxPend: [], tareas: [], hechas: [], trats: [], recetas: {}, prodRec: {} };
+  return { v: 8, settings: { campana: new Date().getFullYear(), lastBackup: null }, productos: [], entradas: [], movs: [], fincas: structuredClone(FINCAS_BASE), mxPend: [], tareas: [], hechas: [], notas: [], trats: [], recetas: {}, prodRec: {} };
 }
 /* v1 → v2: lista de fincas en los datos, enlace con maestros y cola de altas. No cambia ningún registro.
    v2 → v3: tipos con tilde (Fumigacion → Fumigación, etc.). Solo cambia el texto del tipo.
@@ -118,7 +118,9 @@ function migrar(s) {
   if (!Array.isArray(s.trats)) s.trats = [];
   if (!s.recetas || typeof s.recetas !== 'object') s.recetas = {};
   if (!s.prodRec || typeof s.prodRec !== 'object') s.prodRec = {};
-  s.v = 7;
+  // v8: notas de Organización (3.2.0). No cambia nada de lo anotado.
+  if (!Array.isArray(s.notas)) s.notas = [];
+  s.v = 8;
   return s;
 }
 const appVacia = () => !state.productos.length && !state.movs.length && !state.entradas.length;
@@ -154,7 +156,7 @@ function commit(mutator) {
 const isStockMode = (categoria, tipo) => categoria === 'Gasto' && CAT_STOCK.includes(tipo);
 
 /* ---------- UI: estado de pantalla ---------- */
-const ui = { tab: 'salidas', orgFinca: 'todas', orgPrio: 'Todas', stockCat: 'Todas', stockMode: 'con', stockQ: '', salMes: monthOf(todayISO()), salCat: 'Todas', entMes: monthOf(todayISO()), tratMes: monthOf(todayISO()), tratTipo: '', lastCat: 'Gasto', lastTipo: 'Fertilizantes' };
+const ui = { tab: 'salidas', orgVer: 'tareas', orgFinca: 'todas', orgPrio: 'Todas', stockCat: 'Todas', stockMode: 'con', stockQ: '', salMes: monthOf(todayISO()), salCat: 'Todas', entMes: monthOf(todayISO()), tratMes: monthOf(todayISO()), tratTipo: '', lastCat: 'Gasto', lastTipo: 'Fertilizantes' };
 
 let toastTimer;
 function toast(msg, err = false) {
@@ -598,6 +600,7 @@ function ultimoPrecioTarea(tipo, tipo2) {
   return m ? round(m.precio, 4) : null;
 }
 function renderOrganizacion() {
+  if (ui.orgVer === 'notas') return renderNotas();
   const fincas = state.fincas.filter((fi) => fi.activa !== false || state.tareas.some((t) => t.finca === fi.code));
   if (ui.orgFinca !== 'todas' && !fincas.some((fi) => fi.code === ui.orgFinca)) ui.orgFinca = 'todas';
   const enFinca = state.tareas.filter((t) => ui.orgFinca === 'todas' || t.finca === ui.orgFinca);
@@ -618,7 +621,7 @@ function renderOrganizacion() {
       <div class="side"><div class="lim${venc ? ' neg' : ''}">${limiteTxt(t)}</div><div class="sub">${t.horas > 0 ? qty(t.horas) + ' h' : ''}</div></div>
     </button></li>`;
   }).join('');
-  $('#view').innerHTML = `
+  $('#view').innerHTML = `${segOrg()}
     <div class="toolbar">
       <select id="orgFinca" class="grow" aria-label="Finca"><option value="todas">Todas las fincas</option>${fincas.map((fi) => `<option value="${fi.code}" ${fi.code === ui.orgFinca ? 'selected' : ''}>${esc(fi.name)}</option>`).join('')}</select>
     </div>
@@ -626,6 +629,7 @@ function renderOrganizacion() {
     <div class="summary"><span>Tareas <b>${items.length}</b></span><span>Esta semana <b>${items.filter((t) => grupoSemana(t).k === 0).length}</b></span><span>Vencidas <b${items.some(tareaVencida) ? ' class="neg"' : ''}>${items.filter(tareaVencida).length}</b></span><span>Empezadas <b>${items.filter((t) => t.estado === 'Empezada').length}</b></span><span>Horas por delante <b>${qty(round(horas, 1))} h</b></span></div>
     ${items.length ? `<ul class="list">${rows}</ul><p class="small" style="margin:14px 4px">Cuando acabes una tarea, ábrela y pulsa «Terminada»: se abre el registro de Actividad ya relleno.</p>`
       : `<div class="empty">${state.tareas.length ? 'No hay tareas en este filtro.' : 'Aún no tienes tareas apuntadas.'}<br>Pulsa «Nueva tarea» para apuntar lo que hay que hacer.</div>`}`;
+  bindSegOrg();
   $('#orgFinca').onchange = (e) => { ui.orgFinca = e.target.value; renderOrganizacion(); };
   $('#orgPrio').onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { ui.orgPrio = b.dataset.p; renderOrganizacion(); } };
   const ul = $('#view .list'); if (ul) ul.onclick = (e) => { const b = e.target.closest('[data-id]'); if (b) openTareaForm(state.tareas.find((x) => x.id === b.dataset.id)); };
@@ -698,6 +702,79 @@ function openTareaForm(orig) {
     return ok ? structuredClone(guardada) : null;
   };
   draw();
+}
+
+/* ---------- Organización › Notas (desde la 3.2.0) ----------
+   Apuntes para tener en cuenta que no son tareas: título, texto, finca (opcional) y 📌 para fijarlos arriba.
+   No cuentan en el stock, en las cuentas ni en la Vista única. Viajan con los datos, como las tareas. */
+const NOTA_TITULO_MAX = 120, NOTA_TEXTO_MAX = 2000;
+const segOrg = () => `<div class="seg" id="orgVer"><button data-ver="tareas" aria-pressed="${ui.orgVer !== 'notas'}">Tareas (${state.tareas.length})</button><button data-ver="notas" aria-pressed="${ui.orgVer === 'notas'}">Notas (${state.notas.length})</button></div>`;
+function bindSegOrg() { $('#orgVer').onclick = (e) => { const b = e.target.closest('[data-ver]'); if (b && b.dataset.ver !== ui.orgVer) { ui.orgVer = b.dataset.ver; renderAll(); } }; }
+/* Las fijadas primero; dentro, la más nueva arriba (editar una nota no la mueve de sitio). */
+const ordenarNotas = (list) => [...list].sort((a, b) => (!!b.fijada - !!a.fijada) || b.ts - a.ts);
+function diaNota(ts) {
+  const d = new Date(ts), iso = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10), hoy = todayISO();
+  return iso === hoy ? 'hoy' : iso === sumarDias(hoy, -1) ? 'ayer' : d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', ...(iso.slice(0, 4) === hoy.slice(0, 4) ? {} : { year: 'numeric' }) });
+}
+function renderNotas() {
+  const fincas = state.fincas.filter((fi) => fi.activa !== false || state.notas.some((n) => n.finca === fi.code));
+  const hayGenerales = state.notas.some((n) => !n.finca);
+  if (ui.orgFinca !== 'todas' && !(ui.orgFinca === 'general' && hayGenerales) && !fincas.some((fi) => fi.code === ui.orgFinca)) ui.orgFinca = 'todas';
+  const items = ordenarNotas(state.notas.filter((n) => ui.orgFinca === 'todas' || (n.finca || 'general') === ui.orgFinca));
+  const rows = items.map((n) => `<li class="nota${n.fijada ? ' fijada' : ''}" data-id="${esc(n.id)}">
+      <button type="button" class="ntxt" data-n="abrir">${n.titulo ? `<strong class="ntitulo">${esc(n.titulo)}</strong>` : ''}${n.texto ? `<span class="ntexto">${esc(n.texto)}</span>` : ''}</button>
+      <button type="button" class="npin" data-n="fijar" aria-pressed="${!!n.fijada}" aria-label="${n.fijada ? 'Quitar de arriba' : 'Fijar arriba'}">📌</button>
+      <div class="sub">${n.finca ? `<span class="pill in">${esc(fincaByCode(n.finca)?.name ?? n.finca)}</span>` : ''}${esc(diaNota(n.ts))}</div>
+    </li>`).join('');
+  $('#view').innerHTML = `${segOrg()}
+    <div class="toolbar">
+      <select id="orgFinca" class="grow" aria-label="Finca"><option value="todas">Todas las fincas</option>${hayGenerales ? `<option value="general" ${ui.orgFinca === 'general' ? 'selected' : ''}>Sin finca (generales)</option>` : ''}${fincas.map((fi) => `<option value="${fi.code}" ${fi.code === ui.orgFinca ? 'selected' : ''}>${esc(fi.name)}</option>`).join('')}</select>
+    </div>
+    ${items.length ? `<ul class="list">${rows}</ul>`
+      : `<div class="empty">${state.notas.length ? 'No hay notas de esta finca.' : 'Aún no tienes notas.<br>Apunta aquí lo que hay que tener en cuenta en tus fincas y no es una tarea.'}<br>Pulsa «Nueva nota» para apuntar una.</div>`}`;
+  bindSegOrg();
+  $('#orgFinca').onchange = (e) => { ui.orgFinca = e.target.value; renderNotas(); };
+  const ul = $('#view .list');
+  if (ul) ul.onclick = (e) => {
+    const b = e.target.closest('[data-n]'); if (!b) return;
+    const n = state.notas.find((x) => x.id === b.closest('[data-id]').dataset.id); if (!n) return;
+    if (b.dataset.n === 'abrir') return openNotaForm(n);
+    if (commit((c) => { c.notas.find((x) => x.id === n.id).fijada = !n.fijada; })) toast(n.fijada ? 'Ya no está fijada' : 'Fijada arriba');
+  };
+}
+function openNotaForm(orig) {
+  const isNew = !orig;
+  const f = orig ? { finca: orig.finca || '', fijada: !!orig.fijada } : { finca: fincaByCode(ui.orgFinca) ? ui.orgFinca : '', fijada: false };
+  const body = openSheet(isNew ? 'Nueva nota' : 'Nota', `
+    <label class="fld"><span>Título (opcional)</span><input id="nTi" type="text" maxlength="${NOTA_TITULO_MAX}" value="${esc(orig?.titulo)}" autocomplete="off" enterkeyhint="next"></label>
+    <label class="fld"><span>Apunte</span><textarea id="nTx" rows="5" maxlength="${NOTA_TEXTO_MAX}" placeholder="Lo que hay que tener en cuenta…">${esc(orig?.texto)}</textarea></label>
+    <div class="fld"><span>Finca (opcional)</span><div class="grid2" id="nFi">${state.fincas.filter((fi) => fi.activa !== false || fi.code === f.finca).map((fi) => `<button type="button" class="opt" data-v="${fi.code}" aria-pressed="${f.finca === fi.code}"><b>${fi.code}</b>${esc(fi.name)}</button>`).join('')}</div></div>
+    <div class="fld"><button type="button" class="chip" id="nPin" aria-pressed="${f.fijada}">📌 Fijar arriba</button></div>
+    <div class="actions${isNew ? '' : ' two'}">
+      ${isNew ? '' : '<button class="btn danger" id="nDel">Borrar</button>'}
+      <button class="btn primary" id="nSave">Guardar</button>
+    </div>`);
+  const ti = $('#nTi', body), tx = $('#nTx', body);
+  ti.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); tx.focus(); } };
+  $('#nFi', body).onclick = (e) => { // otro toque en la misma finca la quita
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    f.finca = f.finca === b.dataset.v ? '' : b.dataset.v;
+    body.querySelectorAll('#nFi .opt').forEach((o) => o.setAttribute('aria-pressed', String(o.dataset.v === f.finca)));
+  };
+  $('#nPin', body).onclick = (e) => { f.fijada = !f.fijada; e.currentTarget.setAttribute('aria-pressed', String(f.fijada)); };
+  $('#nSave', body).onclick = () => {
+    const titulo = ti.value.replace(/\s+/g, ' ').trim(), texto = tx.value.trim();
+    if (!titulo && !texto) { toast('Escribe el título o el apunte', true); tx.focus(); return; }
+    const datos = { titulo, texto, finca: f.finca, fijada: f.fijada };
+    if (isNew && ui.orgFinca !== 'todas' && ui.orgFinca !== (f.finca || 'general')) ui.orgFinca = 'todas'; // que se vea la recién apuntada
+    const ok = commit((c) => {
+      if (isNew) c.notas.push({ id: uid(), ts: Date.now(), ...datos });
+      else { const n = c.notas.find((x) => x.id === orig.id); if (!n) throw new Error('La nota ya no existe'); Object.assign(n, datos); }
+    });
+    if (ok) { closeSheet(); toast(isNew ? 'Nota guardada' : 'Nota actualizada'); }
+  };
+  if (!isNew) armDelete($('#nDel', body), () => { if (commit((c) => { c.notas = c.notas.filter((x) => x.id !== orig.id); })) { closeSheet(); toast('Nota borrada'); } });
+  if (isNew) tx.focus();
 }
 
 /* ---------- Exportación para el Excel de Gestión de fincas ---------- */
@@ -1693,7 +1770,7 @@ function renderAll() {
   $('#totalValor').textContent = eur(totalValor(m));
   document.querySelectorAll('.tab').forEach((b) => { if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   renderSyncStatus(); renderMxStatus();
-  $('#fabLabel').textContent = ui.tab === 'stock' ? 'Producto nuevo' : ui.tab === 'entradas' ? 'Nueva entrada' : ui.tab === 'organizacion' ? 'Nueva tarea' : ui.tab === 'tratamientos' ? 'Tratamiento a mano' : 'Nuevo registro';
+  $('#fabLabel').textContent = ui.tab === 'stock' ? 'Producto nuevo' : ui.tab === 'entradas' ? 'Nueva entrada' : ui.tab === 'organizacion' ? (ui.orgVer === 'notas' ? 'Nueva nota' : 'Nueva tarea') : ui.tab === 'tratamientos' ? 'Tratamiento a mano' : 'Nuevo registro';
   $('#fab').style.display = ui.tab === 'buscar' ? 'none' : '';
   if (ui.tab === 'stock') renderStock(); else if (ui.tab === 'entradas') renderEntradas(); else if (ui.tab === 'organizacion') renderOrganizacion(); else if (ui.tab === 'tratamientos') renderTratamientos(); else if (ui.tab === 'buscar') renderBuscar(); else renderSalidas();
   pintarGlobo();
@@ -1707,7 +1784,7 @@ function renderAll() {
 async function init() {
   document.querySelectorAll('.tab').forEach((b) => b.onclick = () => { ui.tab = b.dataset.tab; window.scrollTo(0, 0); renderAll(); });
   $('#btnSettings').onclick = openSettings;
-  $('#fab').onclick = () => { if (ui.tab === 'stock') openProductSheet(null); else if (ui.tab === 'entradas') openEntradaForm(null); else if (ui.tab === 'organizacion') openTareaForm(null); else if (ui.tab === 'tratamientos') openTratForm(); else openMovForm(null); };
+  $('#fab').onclick = () => { if (ui.tab === 'stock') openProductSheet(null); else if (ui.tab === 'entradas') openEntradaForm(null); else if (ui.tab === 'organizacion') { if (ui.orgVer === 'notas') openNotaForm(null); else openTareaForm(null); } else if (ui.tab === 'tratamientos') openTratForm(); else openMovForm(null); };
   await loadSync();
   $('#syncStatus').onclick = openSettings;
   $('#mxStatus').onclick = () => openEnlace();
@@ -1722,7 +1799,7 @@ async function init() {
   try {
     let s = await dbGet('state');
     if (!s) { s = emptyState(); await dbSet('state', s); }
-    else if (!s.v || s.v < 7) {
+    else if (!s.v || s.v < 8) {
       const antes = JSON.stringify(s.movs || []);
       migrar(s); await dbSet('state', s);
       if (JSON.stringify(s.movs) !== antes && syncOn()) { sync.dirty = true; saveSync(); } // que la Tabla principal recoja el cambio

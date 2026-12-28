@@ -28,6 +28,12 @@ Pestaña «Organización» (desde la v2.6.0): lo que hay que hacer en las fincas
 - Al terminarla: ábrela → «Terminada → pasar a Actividad». Se abre el registro de Actividad ya relleno (hoy, finca, tipo, quién, descripción, horas previstas y el precio por hora del último registro igual); se corrigen las horas reales y se guarda. Solo entonces la tarea desaparece de Organización. Si cierras sin guardar, sigue pendiente.
 - Las tareas no cuentan en las cuentas ni en el stock. Viajan con los datos (copia en fichero y pestaña _copia de la hoja), pero no tienen pestaña propia en la hoja.
 
+### Notas (desde la v3.2.0)
+Arriba en Organización se elige **Tareas** o **Notas**. Las notas son apuntes para tener en cuenta que no son tareas.
+- Título y texto (basta con uno de los dos), finca opcional y 📌 para fijarla arriba. Las demás, la más nueva primero.
+- Se filtran por finca; las que no llevan finca salen en «Sin finca (generales)».
+- No cuentan en el stock, en las cuentas ni en la Vista única, y no salen en Calendar. Viajan con los datos (copia en fichero y pestaña _copia), sin pestaña propia en la hoja: no hay que tocar el script.
+
 ## Tratamientos (desde la v3.0.0)
 Registro de fitosanitarios y herbicidas de las fincas propias, para el cuaderno de campo.
 - **Por confirmar**: las prescripciones de Asesor a tu nombre (cliente propio del maestro) desde la fecha elegida. Se leen del script de Asesor (acción «estado»); en el móvil solo se guardan las tuyas, nada de los clientes. Al confirmar se pone la fecha real, la finca, la superficie y el caldo total; la app calcula la cantidad de cada producto (dosis por 1000 L × caldo) y se puede corregir. Se guardan a la vez el tratamiento y las salidas de stock de todos sus productos, con el precio medio congelado.

@@ -239,3 +239,15 @@ input[type=range] { width: 100%; accent-color: var(--brand); height: 32px; }
 .lin-cab span { flex: 0 0 auto; font-size: 13px; color: var(--muted); }
 .lin-x { flex: 0 0 auto; border: 0; background: var(--chip); width: 34px; height: 34px; border-radius: 50%; }
 @media (max-width: 380px) { .tab { font-size: 9.3px; letter-spacing: -.03em; } }
+
+/* ---------- v3.2: Organización › Notas ---------- */
+.nota { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: start; background: var(--card); border-radius: 14px; box-shadow: var(--shadow); border-left: 5px solid var(--line); padding: 4px 4px 11px 12px; }
+.nota.fijada { background: var(--warn-soft); border-left-color: var(--media); }
+.ntxt { background: none; border: 0; padding: 8px 0 4px; text-align: left; min-height: 44px; min-width: 0; }
+.ntitulo { display: block; font-weight: 700; overflow-wrap: anywhere; }
+.ntitulo + .ntexto { margin-top: 2px; }
+.ntexto { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.npin { width: 44px; height: 44px; border: 0; background: none; border-radius: 50%; font-size: 17px; filter: grayscale(1); opacity: .4; }
+.npin[aria-pressed="true"] { filter: none; opacity: 1; }
+.nota .sub { grid-column: 1 / -1; color: var(--muted); font-size: 13.5px; }
+#nTx { min-height: 132px; }
