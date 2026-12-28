@@ -102,7 +102,7 @@ La app Cuentas fincas usa esta misma hoja (misma dirección y clave): lee la Tab
 Al cambiar cualquier fichero, sube `VERSION` en `sw.js` y `APP_VERSION` en `app.js` para que los móviles recojan la nueva versión. Los datos del móvil se guardan con el nombre interno `stock-fincas`: no cambiarlo o se perderían.
 
 ## Pruebas (antes de cada subida)
-`node --test --test-reporter=spec test/*.test.js` (hacen falta Node 22 y Playwright con Chromium). Si algo falla, no se sube. Comprueban los cálculos, las entradas desde Ventas, la exportación, la lectura de datos guardados, las pantallas y que abre sin conexión. La prueba del corte a medias sale como pendiente: falta traer aquí el `sw.js` de Ventas. Los datos de `test/` son inventados y `test/comun.js` es el mismo fichero en todas las apps.
+`node --test --test-reporter=spec test/*.test.js` (hacen falta Node 22 y Playwright con Chromium). Si algo falla, no se sube. Comprueban los cálculos, las entradas desde Ventas, la exportación, la lectura de datos guardados, las pantallas, que abre sin conexión y que se actualiza entera. Los datos de `test/` son inventados y `test/comun.js` es el mismo fichero en todas las apps.
 
 
 ## Tareas para la Vista única (2.9.0–2.9.1)

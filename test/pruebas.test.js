@@ -30,9 +30,7 @@ const datos = () => ({
   recetas: {}, prodRec: {},
 });
 
-/* El corte a medias aún puede mezclar versiones en esta app: su sw.js es anterior al arreglo de diciembre de 2026.
-   Al pasarle el arreglo, quitar pendienteMezcla. */
-pruebasComunes(test, { dir: DIR, lista: LISTA, sembrar: (p, url) => guardar(p, url, BASE, { state: datos() }), pendienteMezcla: 'falta llevar aquí el arreglo de sw.js de Ventas, Planes y Cuentas fincas' });
+pruebasComunes(test, { dir: DIR, lista: LISTA, sembrar: (p, url) => guardar(p, url, BASE, { state: datos() }) });
 
 /* Abre la app con unos datos guardados y pasa la prueba; al final comprueba que no hubo errores */
 const con = (d, fn) => async () => {
