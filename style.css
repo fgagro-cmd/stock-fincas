@@ -251,3 +251,16 @@ input[type=range] { width: 100%; accent-color: var(--brand); height: 32px; }
 .npin[aria-pressed="true"] { filter: none; opacity: 1; }
 .nota .sub { grid-column: 1 / -1; color: var(--muted); font-size: 13.5px; }
 #nTx { min-height: 132px; }
+
+/* Nombres oficiales de cultivo y plaga: buscador y elegidos (v3.3.0) */
+.nom-i { display: flex; align-items: center; gap: 8px; background: var(--brand-soft); border: 1.5px solid var(--brand); border-radius: 12px; padding: 6px 4px 6px 12px; margin-bottom: 8px; }
+.nom-i.mal { background: var(--warn-soft); border-color: var(--muted); }
+.nom-i div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nom-i b, .nom-r b { display: block; font-weight: 650; }
+.nom-i span, .nom-r span { display: block; margin: 0; font-size: 13px; font-weight: 400; color: var(--muted); }
+.nom-i button { flex: none; width: 44px; height: 44px; border: 0; background: none; }
+.nom-l { margin-top: 8px; display: grid; gap: 6px; }
+.nom-l:empty { display: none; }
+.nom-r { text-align: left; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); padding: 9px 12px; min-height: 46px; }
+.nom-o { border: 0; background: none; color: var(--brand); font-weight: 600; text-decoration: underline; min-height: 44px; }
+#rCu + .hint { margin-top: 8px; }
