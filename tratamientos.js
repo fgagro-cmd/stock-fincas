@@ -13,6 +13,8 @@ const TRAT_PLAZO = 30;      // días que hay para tener el registro en formato e
 const TRAT_AVISO = 10;      // cuando quedan estos días o menos, sale en rojo
 const EFICACIAS = ['Buena', 'Regular', 'Mala'];
 const EFICACIA_DIAS = 10;   // la eficacia es dato obligatorio del cuaderno, pero se valora pasados unos días
+/* Estados principales del BBCH, como en el Excel del cuaderno del Ministerio */
+const BBCH = [[0, 'Semilla seca'], [10, 'Desarrollo inicial de hojas'], [20, 'Brote lateral visible'], [30, 'Crecimiento del tallo'], [40, 'Inicio del desarrollo de órganos vegetativos'], [50, 'Órganos florales visibles'], [60, 'Primeras flores abiertas'], [70, 'Primeros frutos visibles'], [80, 'Maduración'], [90, 'Producto cosechado']];
 const JUSTIF = ['Umbral superado', 'Síntomas o daños', 'Preventivo', 'Prescripción del asesor'];
 
 /* ---------- Conexión con Asesor (solo lectura) ----------
@@ -65,6 +67,14 @@ async function refreshAsesor({ auto = false, manual = false } = {}) {
   }
 }
 
+/* ---------- Nombres oficiales (nomenclatura.js) ----------
+   El cultivo y la plaga se eligen de las listas del Ministerio. `problema` guarda los nombres oficiales separados por «;». */
+const cultTxt = (t) => (t.cultivos || []).join('; ');
+const plagas = (t) => NOM.separar('plaga', t.problema, cultTxt(t));
+const plagaTxt = (x) => (x.e ? x.e.nombre : x.txt);
+const plagaCorta = (t) => NOM.corto('plaga', t.problema, cultTxt(t));
+const cultCorto = (t) => NOM.corto('cultivo', cultTxt(t));
+
 /* ---------- Datos ---------- */
 const catDe = (pid) => state.productos.find((p) => p.id === pid)?.categoria || '';
 const nomLinea = (l) => (l.pid ? prodNombre(l.pid) : l.nombre);
@@ -96,7 +106,9 @@ function porConfirmar() {
 function faltaEn(t) {
   const f = [];
   if (!t.problema) f.push(t.tipo === 'Herbicida' ? 'hierba' : 'plaga');
+  else if (NOM.dudas('plaga', t.problema, cultTxt(t)).length) f.push(`nombre oficial de ${t.tipo === 'Herbicida' ? 'la hierba' : 'la plaga'}`);
   if (!(t.cultivos || []).length) f.push('cultivo');
+  else if (NOM.dudas('cultivo', cultTxt(t)).length) f.push('nombre oficial del cultivo');
   if (!t.equipo) f.push('equipo');
   if (!t.aplicador) f.push('aplicador');
   const sinReg = t.prods.filter((l) => lineaFito(l) && !l.reg).length;
@@ -176,8 +188,8 @@ function renderTratamientos() {
   const filaTrat = (t, corta) => {
     const f = faltaEn(t), q = quedan(t), fp = finPlazo(t);
     return `<li><button class="row ${f.length ? (q <= TRAT_AVISO ? 'trat-urg' : 'trat-falta') : ''}" data-id="${esc(t.id)}">
-      <div class="main"><div class="name">${esc(nomFincaTrat(t))}${t.cultivos.length ? ' · ' + esc(t.cultivos.join(', ')) : ''}</div>
-        ${corta ? '' : `<div class="sub"><span class="pill ${t.tipo === 'Herbicida' ? 'task' : 'in'}">${t.tipo}</span>${esc(t.problema || '')}</div><div class="sub">${t.prods.map((l) => esc(nomLinea(l))).join(', ')}</div>`}
+      <div class="main"><div class="name">${esc(nomFincaTrat(t))}${t.cultivos.length ? ' · ' + esc(cultCorto(t)) : ''}</div>
+        ${corta ? '' : `<div class="sub"><span class="pill ${t.tipo === 'Herbicida' ? 'task' : 'in'}">${t.tipo}</span>${esc(plagaCorta(t))}</div><div class="sub">${t.prods.map((l) => esc(nomLinea(l))).join(', ')}</div>`}
         ${f.length ? `<div class="sub"><b>Falta:</b> ${esc(f.join(', '))}</div>` : ''}
         ${!corta && fp && fp > todayISO() ? `<div class="sub">Plazo de seguridad hasta el ${fmtDate(fp)}</div>` : ''}</div>
       <div class="side"><div class="lim">${fmtDate(t.fecha).slice(0, 5)}</div><div class="sub ${f.length && q <= TRAT_AVISO ? 'neg' : ''}">${f.length ? plazoTxt(t) : '✓ completo'}</div></div></button></li>`;
@@ -209,7 +221,7 @@ function renderTratamientos() {
 /* ---------- Formulario: confirmar, editar, completar o anotar a mano ---------- */
 let tratKey = 0;
 function openTratForm({ orig = null, receta = null, sueltas = null, copia = null } = {}) {
-  const nueva = () => ({ k: ++tratKey, nombre: '', pid: '', elegido: false, dv: '', du: 'L', ud: 'L', cant: '', manual: false, reg: '', ma: '', nofito: false, mov: null });
+  const nueva = () => ({ k: ++tratKey, nombre: '', pid: '', elegido: false, dv: '', du: 'L', ud: 'L', cant: '', manual: false, reg: '', ma: '', nofito: false, mov: null, prob: '' });
   const linea = (nombre, mid, dv, du) => {
     const e = enlaceProd(nombre, mid), u = ultimaFicha(e.pid, nombre);
     return { ...nueva(), nombre, pid: e.pid, elegido: e.visto, dv: dv || '', du: du || 'L', ud: unidadStock(du || 'L'), reg: u.reg, ma: u.ma, nofito: !!(e.mem && e.mem.nofito) };
@@ -221,6 +233,9 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
   else if (copia) f = { ...structuredClone(copia), id: null, receta: null, fecha: '', finca: '', cultivos: [], ha: '', caldo: '', campana: camp, eficacia: '', hora: '', bbch: '', prods: deOrig(copia).map((l) => ({ ...l, mov: null, cant: '', manual: false })) };
   else if (receta) {
     f = { fecha: '', campana: camp, finca: fincaDeReceta(receta), cultivos: receta.cultivo ? [receta.cultivo] : [], ha: '', tipo: 'Fitosanitario', problema: receta.problema, caldo: '', equipo: '', aplicador: '', justif: 'Prescripción del asesor', plazo: receta.plazo, eficacia: '', obs: '', receta: receta.id, prods: receta.prods.map((p) => linea(p.nombre, p.mid, p.dv, p.du)) };
+    // Con los nombres de la lista; lo que ponía la receta sigue a la vista arriba
+    f.cultivos = NOM.separar('cultivo', receta.cultivo).map((x) => (x.e ? x.e.nombre : x.txt));
+    f.problema = NOM.oficial('plaga', receta.problema, receta.cultivo);
     if (f.finca && hechosDe(receta.id).some((t) => t.finca === f.finca)) f.finca = '';
     const cs = f.prods.map((l) => catDe(l.pid)); if (cs.includes('Herbicidas') && !cs.includes('Fitosanitarios')) f.tipo = 'Herbicida';
   } else if (sueltas) {
@@ -279,13 +294,33 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
       <p class="hint" data-info>${infoLinea(l)}</p>
       ${!l.pid && l.elegido ? `<div class="chips wrap" style="margin-bottom:12px"><button type="button" class="chip" data-nofito aria-pressed="${!!l.nofito}">No es fitosanitario (pH, foliar, mojante…)</button></div>` : ''}
       ${lineaFito(l) ? `<div class="grid2"><label class="fld"><span>Nº de registro</span><input type="text" data-c="reg" value="${esc(l.reg)}" placeholder="El de la etiqueta" autocomplete="off"></label><label class="fld"><span>Materia activa</span><input type="text" data-c="ma" value="${esc(l.ma)}" placeholder="Opcional" autocomplete="off"></label></div>` : ''}
+      ${lineaFito(l) && plagas(f).length > 1 ? `<label class="fld"><span>Contra qué va</span><select data-c="prob"><option value="">Todas (${plagas(f).length})</option>${plagas(f).map((y) => `<option value="${esc(plagaTxt(y))}" ${l.prob === plagaTxt(y) ? 'selected' : ''}>${esc(y.e ? y.e.corto : y.txt)}</option>`).join('')}</select></label>` : ''}
     </div>`;
   };
+  /* Buscadores de nombre oficial: b.c (cultivo) y b.p (plaga o hierba) guardan lo que se está escribiendo */
+  const bus = { c: '', p: '', masC: false };
+  const hierba = () => f.tipo === 'Herbicida';
+  const quien = (e) => [e.latin && e.latin !== e.corto ? e.latin : '', e.eppo ? 'EPPO ' + e.eppo : 'sin código EPPO', e.clase].filter(Boolean).join(' · ');
+  const tuyas = () => {
+    const m = new Map(), ya = plagas(f).map((x) => x.e);
+    for (const t of state.trats) if ((t.tipo === 'Herbicida') === hierba()) for (const x of plagas(t)) if (x.e && !ya.includes(x.e)) m.set(x.e, (m.get(x.e) || 0) + (NOM.mismo('cultivo', cultTxt(t), cultTxt(f)) ? 5 : 1));
+    return [...new Set([...[...m].sort((a, b) => b[1] - a[1]).map(([e]) => e), ...NOM.habituales(hierba() ? 'hierba' : 'plaga')])].filter((e) => !ya.includes(e)).slice(0, 6);
+  };
+  const resultados = (k) => {
+    const tp = k === 'c' ? 'cultivo' : 'plaga', q = bus[k].trim();
+    if (MX.norm(q).length < 2) return k === 'c' || plagas(f).length ? '' : `<div class="chips wrap">${tuyas().map((e) => `<button type="button" class="chip" data-nom="p|${esc(e.cod)}">${esc(e.corto)}</button>`).join('')}</div>`;
+    let xs = NOM.buscar(tp, q, { cultivo: cultTxt(f), hierba: k === 'c' ? null : hierba() });
+    if (!xs.length && k === 'p') xs = NOM.buscar(tp, q, { cultivo: cultTxt(f) });
+    return `${xs.map((e) => `<button type="button" class="nom-r" data-nom="${k}|${esc(e.cod)}"><b>${esc(e.corto)}</b><span>${esc(quien(e))}</span></button>`).join('') || `<p class="hint">Nada en la lista oficial con «${esc(q)}». Prueba con otra palabra, el nombre científico o el código EPPO.</p>`}${k === 'p' ? `<button type="button" class="nom-o" data-otros>No está en la lista: poner «Otros: ${esc(q)}»</button>` : ''}`;
+  };
+  const buscador = (k, ph) => `<input type="search" data-bus="${k}" value="${esc(bus[k])}" placeholder="${ph}" aria-label="${ph}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><div class="nom-l" data-res="${k}" aria-live="polite">${resultados(k)}</div>`;
   const lista = (k) => [...new Set(state.trats.map((t) => t[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
 
   const draw = () => {
     const x = fichaFinca(f.finca);
-    const cultivos = [...new Set([...((x && x.cultivos) || []), ...f.cultivos])];
+    // Los de la ficha de la finca y los elegidos; «Pomelo» y «Toronja, pomelo» son el mismo
+    const cultivos = [...f.cultivos, ...((x && x.cultivos) || []).filter((c) => !f.cultivos.some((y) => NOM.mismo('cultivo', c, y)))];
+    const raros = f.cultivos.filter((c) => NOM.dudas('cultivo', c).length), ps = plagas(f);
     const hechas = receta ? hechosDe(receta.id) : [];
     const ultCaldo = f.finca ? state.trats.filter((t) => t.finca === f.finca && t.tipo === f.tipo && t.caldo > 0 && t.id !== f.id).sort((a, b) => b.ts - a.ts)[0] : null;
     const r0 = orig && orig.receta ? as.recetas.find((r) => r.id === orig.receta) : receta;
@@ -300,14 +335,16 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
       <div class="fld"><span>Tipo</span><div class="chips" id="rTi">${TRAT_TIPOS.map((t) => `<button type="button" class="chip" data-v="${t}" aria-pressed="${f.tipo === t}">${t}</button>`).join('')}</div></div>
       <div class="fld"><span>Finca</span><div class="grid2" id="rFi">${fincasTrat().filter((fi) => fi.activa || fi.code === f.finca).map((fi) => `<button type="button" class="opt" data-v="${esc(fi.code)}" aria-pressed="${f.finca === fi.code}">${fi.soloReg ? '' : `<b>${esc(fi.code)}</b>`}${esc(fi.name)}</button>`).join('')}</div></div>
       ${soloReg() ? '<p class="hint">Esta finca no se lleva en Gestión fincas: se guarda el tratamiento, sin descontar stock ni contar como gasto.</p>' : ''}
-      <div class="fld"><span>Cultivo (puedes marcar varios)</span><div class="chips wrap" id="rCu">${cultivos.map((c) => `<button type="button" class="chip" data-v="${esc(c)}" aria-pressed="${f.cultivos.includes(c)}">${esc(c)}</button>`).join('')}<button type="button" class="chip" data-otro>+ Otro</button></div></div>
+      <div class="fld"><span>Cultivo (puedes marcar varios)</span><div class="chips wrap" id="rCu">${cultivos.map((c) => `<button type="button" class="chip" data-v="${esc(c)}" aria-pressed="${f.cultivos.includes(c)}">${esc(NOM.corto('cultivo', c))}</button>`).join('')}<button type="button" class="chip" data-otro>+ Otro</button></div>
+        ${raros.length ? `<p class="hint warn">«${esc(raros[0])}» no está en la lista oficial: busca el suyo.</p>` : f.cultivos.length ? `<p class="hint">EPPO ${esc(NOM.eppos('cultivo', cultTxt(f)) || 'sin código')}</p>` : ''}
+        ${bus.masC || raros.length || !cultivos.length ? buscador('c', 'Buscar cultivo') : ''}</div>
       <div class="grid2">
         <label class="fld"><span>Superficie tratada (ha)</span><input id="rHa" type="text" inputmode="decimal" value="${esc(f.ha)}" placeholder="0"></label>
         <label class="fld"><span>Caldo total (L)</span><input id="rCd" type="text" inputmode="decimal" value="${esc(f.caldo)}" placeholder="${f.prods.some((l) => l.dv) ? 'Calcula las cantidades' : 'Opcional'}"></label>
       </div>
       <p class="hint" id="rCh">${caldoTxt()}</p>
       ${ultCaldo && !f.caldo ? `<div class="chips" style="margin:-4px 0 12px"><button type="button" class="chip" id="rUl">Última vez aquí: ${qty(ultCaldo.caldo)} L</button></div>` : ''}
-      <label class="fld"><span>${f.tipo === 'Herbicida' ? 'Hierba' : 'Plaga o enfermedad'}</span><input id="rPr" type="text" value="${esc(f.problema)}" autocomplete="off" list="rPrL"></label><datalist id="rPrL">${lista('problema').map((d) => `<option value="${esc(d)}">`).join('')}</datalist>
+      <div class="fld" id="rPr"><span>${hierba() ? 'Hierba' : 'Plaga o enfermedad'}</span>${ps.map((y, i) => `<div class="nom-i${y.e || y.otros ? '' : ' mal'}"><div><b>${esc(y.e ? y.e.corto : y.txt)}</b><span>${esc(y.e ? quien(y.e) : y.otros ? 'Fuera de la lista oficial' : 'No está en la lista oficial: busca la suya')}</span></div><button type="button" data-fuera="${i}" aria-label="Quitar ${esc(y.e ? y.e.corto : y.txt)}">✕</button></div>`).join('')}${buscador('p', ps.length ? (hierba() ? 'Añadir otra hierba' : 'Añadir otra plaga') : hierba() ? 'Buscar hierba' : 'Buscar plaga o enfermedad')}</div>
       <h3>Productos</h3>
       ${f.prods.map(lineaHTML).join('')}
       <div class="actions" style="margin-bottom:16px"><button type="button" class="btn" id="rMas">+ Añadir producto</button></div>
@@ -323,7 +360,7 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
       <div class="fld"><span>Eficacia (obligatoria; se te pedirá a los ${EFICACIA_DIAS} días)</span><div class="chips" id="rEf">${EFICACIAS.map((e) => `<button type="button" class="chip" data-v="${e}" aria-pressed="${f.eficacia === e}">${e}</button>`).join('')}</div></div>
       <div class="grid2">
         <label class="fld"><span>Hora de inicio</span><input id="rHo" type="time" value="${esc(f.hora || '')}"></label>
-        <label class="fld"><span>Estado BBCH</span><input id="rBb" type="text" inputmode="numeric" value="${esc(f.bbch || '')}" placeholder="Opcional" autocomplete="off"></label>
+        <label class="fld"><span>Estado BBCH</span><select id="rBb"><option value="">Sin poner</option>${[...BBCH.map(([n, d]) => [String(n), `${n} · ${d}`]), ...(f.bbch && !BBCH.some(([n]) => String(n) === String(f.bbch)) ? [[f.bbch, f.bbch]] : [])].map(([v, d]) => `<option value="${esc(v)}" ${String(f.bbch || '') === v ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></label>
       </div>
       <label class="fld"><span>Observaciones</span><textarea id="rOb" rows="2" placeholder="Opcional">${esc(f.obs)}</textarea></label>
       ${receta ? `<div class="fld"><span>¿Queda otra finca u otro día por hacer con esta receta?</span><div class="chips" id="rQu"><button type="button" class="chip" data-v="1" aria-pressed="${quedaFinca}">Sí, déjala pendiente</button><button type="button" class="chip" data-v="0" aria-pressed="${!quedaFinca}">No, ciérrala</button></div></div>` : ''}
@@ -342,10 +379,27 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
     $('#rCh', box).innerHTML = caldoTxt();
     for (const l of f.prods) { const d = box.querySelector(`[data-l="${l.k}"]`); if (!d) continue; d.querySelector('[data-info]').innerHTML = infoLinea(l); const c = d.querySelector('[data-c="cant"]'); if (c !== document.activeElement) c.value = l.cant; }
   };
+  const ponPlagas = (xs) => { f.problema = [...new Set(xs)].join('; '); bus.p = ''; const ps = plagas(f).map(plagaTxt); for (const l of f.prods) if (l.prob && (ps.length < 2 || !ps.includes(l.prob))) l.prob = ''; };
+  const elegir = (k, cod) => {
+    const e = NOM.lista(k === 'c' ? 'cultivo' : 'plaga').find((x) => x.cod === cod); if (!e) return;
+    if (k === 'c') { // sustituye al primero que no se reconocía
+      const i = f.cultivos.findIndex((c) => NOM.dudas('cultivo', c).length); if (i >= 0) f.cultivos.splice(i, 1);
+      const x = fichaFinca(f.finca), suyo = ((x && x.cultivos) || []).find((c) => NOM.mismo('cultivo', c, e.nombre)) || e.nombre;
+      if (!f.cultivos.some((c) => NOM.mismo('cultivo', c, suyo))) f.cultivos.push(suyo); bus.c = ''; bus.masC = false;
+    } else { const xs = plagas(f), i = xs.findIndex((y) => !y.e && !y.otros), n = xs.map(plagaTxt); if (i >= 0) n.splice(i, 1, e.nombre); else n.push(e.nombre); ponPlagas(n); }
+    draw();
+  };
   const enlazar = () => {
+    box.querySelectorAll('[data-bus]').forEach((n) => {
+      const k = n.dataset.bus, r = box.querySelector(`[data-res="${k}"]`);
+      n.oninput = () => { bus[k] = n.value; r.innerHTML = resultados(k); };
+      n.onkeydown = (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const b = MX.norm(bus[k]).length > 1 && r.querySelector('[data-nom]'); if (b) b.click(); };
+      r.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.nom) elegir(...b.dataset.nom.split('|')); else { ponPlagas([...plagas(f).filter((y) => y.e || y.otros).map(plagaTxt), 'Otros: ' + bus.p.replace(/;/g, ',').trim()]); draw(); } };
+    });
+    $('#rPr', box).onclick = (e) => { const b = e.target.closest('[data-fuera]'); if (b) { ponPlagas(plagas(f).filter((_, i) => i !== Number(b.dataset.fuera)).map(plagaTxt)); draw(); } };
     const txt = (id, k, fn) => { $(id, box).oninput = (e) => { f[k] = e.target.value; if (fn) fn(); }; };
     $('#rFe', box).onchange = (e) => { f.fecha = e.target.value; };
-    txt('#rCa', 'campana'); txt('#rPr', 'problema'); txt('#rEq', 'equipo'); txt('#rAp', 'aplicador'); txt('#rPl', 'plazo'); txt('#rOb', 'obs'); txt('#rHo', 'hora'); txt('#rBb', 'bbch');
+    txt('#rCa', 'campana'); txt('#rEq', 'equipo'); txt('#rAp', 'aplicador'); txt('#rPl', 'plazo'); txt('#rOb', 'obs'); txt('#rHo', 'hora'); txt('#rBb', 'bbch');
     txt('#rHa', 'ha', pintarInfo); txt('#rCd', 'caldo', () => { calcular(); pintarInfo(); });
     $('#rJu', box).onchange = (e) => { f.justif = e.target.value; };
     const ul = $('#rUl', box); if (ul) ul.onclick = () => { f.caldo = ul.textContent.replace(/^.*: /, '').replace(/ L$/, '').replace(/\./g, ''); calcular(); draw(); };
@@ -353,7 +407,7 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
     $('#rFi', box).onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) { ponFinca(b.dataset.v); draw(); } };
     $('#rCu', box).onclick = (e) => {
       const b = e.target.closest('.chip'); if (!b) return;
-      if (b.hasAttribute('data-otro')) { const n = (window.prompt('Cultivo:') || '').trim(); if (n && !f.cultivos.includes(n)) f.cultivos.push(n); }
+      if (b.hasAttribute('data-otro')) { bus.masC = !bus.masC; bus.c = ''; draw(); if (bus.masC) $('[data-bus="c"]', box).focus(); return; }
       else f.cultivos = f.cultivos.includes(b.dataset.v) ? f.cultivos.filter((c) => c !== b.dataset.v) : [...f.cultivos, b.dataset.v];
       draw();
     };
@@ -391,6 +445,9 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
     const camp = parseInt(f.campana, 10);
     if (!(String(camp) === String(f.campana).trim() && camp >= 2000 && camp <= 2100)) return toast('Campaña no válida: escribe un año, por ejemplo 2027', true);
     if (!f.finca) return toast('Elige la finca', true);
+    const rc = f.cultivos.find((c) => NOM.dudas('cultivo', c).length); if (rc) return toast(`«${rc}» no está en la lista oficial: busca el cultivo y elige el suyo`, true);
+    if (bus.p.trim() && !f.problema) return toast(`Has escrito «${bus.p.trim()}» sin elegirlo: pulsa el suyo en la lista`, true);
+    const rp = NOM.dudas('plaga', f.problema, cultTxt(f))[0]; if (rp) return toast(`«${rp}» no está en la lista oficial: busca ${hierba() ? 'la hierba' : 'la plaga'} y elige la suya`, true);
     const ha = parseNum(f.ha); if (!(ha > 0)) return toast('Pon la superficie tratada (ha)', true);
     let caldo = 0; if (String(f.caldo).trim()) { caldo = parseNum(f.caldo); if (!(caldo > 0)) return toast('El caldo no es un número válido', true); }
     const prods = f.prods.filter((l) => l.nombre || l.elegido);
@@ -401,6 +458,8 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
       if (!l.pid && !l.nombre.trim()) return toast('Escribe el nombre comercial del producto', true);
       if (!(parseNum(l.cant) > 0)) return toast(`Pon la cantidad de «${n}»`, true);
     }
+    const deFito = prods.filter(lineaFito), nps = plagas(f).map(plagaTxt);
+    if (nps.length > 1 && deFito.length && deFito.every((l) => l.prob)) { const s = nps.find((y) => !deFito.some((l) => l.prob === y)); if (s) return toast(`Ningún producto va contra «${NOM.corto('plaga', s)}»: quítala o cámbialo en «Contra qué va»`, true); }
     const id = orig ? orig.id : nuevoId('tr');
     const sinStock = soloReg();
     const ok = commit((c) => {
@@ -410,7 +469,7 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
       const stock = computeStock(c);
       const lineas = prods.map((l) => {
         const cant = round(parseNum(l.cant), 4);
-        const out = { nombre: l.nombre.trim() || prodNombre(l.pid), pid: l.pid || '', dv: l.dv || '', du: l.du, ud: l.ud, cant, reg: lineaFito(l) ? l.reg.trim() : '', ma: lineaFito(l) ? l.ma.trim() : '', nofito: !!l.nofito, mov: null };
+        const out = { nombre: l.nombre.trim() || prodNombre(l.pid), pid: l.pid || '', dv: l.dv || '', du: l.du, ud: l.ud, cant, reg: lineaFito(l) ? l.reg.trim() : '', ma: lineaFito(l) ? l.ma.trim() : '', nofito: !!l.nofito, mov: null, ...(lineaFito(l) && l.prob ? { prob: l.prob } : {}) };
         if (l.nombre && !l.libre) c.prodRec[MX.norm(l.nombre)] = { pid: l.pid || '', nofito: !!l.nofito };
         if (!l.pid || sinStock) return out;
         const p = c.productos.find((y) => y.id === l.pid); if (!p) throw new Error(`«${out.nombre}» ya no está en tus productos`);
@@ -443,7 +502,7 @@ function tratTabla() {
   const out = [];
   for (const t of [...state.trats].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.ts - a.ts)) {
     const f = faltaEn(t), fi = fincaTrat(t.finca), est = f.length ? 'Falta: ' + f.join(', ') : 'Completo';
-    for (const l of t.prods) out.push([t.fecha, nomFincaTrat(t), (fi && fi.mid) || '', t.cultivos.join(', '), t.ha, t.tipo, t.problema, nomLinea(l), l.reg || '', l.ma || '', lineaFito(l) ? 'Sí' : 'No',
+    for (const l of t.prods) out.push([t.fecha, nomFincaTrat(t), (fi && fi.mid) || '', NOM.oficial('cultivo', cultTxt(t)), t.ha, t.tipo, l.prob || t.problema, nomLinea(l), l.reg || '', l.ma || '', lineaFito(l) ? 'Sí' : 'No',
       l.cant, l.ud, round(l.cant / t.ha, 4), t.caldo || '', t.caldo ? round(t.caldo / t.ha, 0) : '', t.plazo, t.justif, t.eficacia, t.equipo, t.aplicador, obsHoja(t), l.mov ? 'Sí' : 'No', t.receta ? 'Asesor' : 'A mano', est,
       new Date(t.ts - new Date(t.ts).getTimezoneOffset() * 60000).toISOString().slice(0, 10), t.id]);
   }

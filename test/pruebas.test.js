@@ -189,3 +189,39 @@ test('lo que se manda a la hoja de Google lleva todas las líneas y el estado co
 }));
 
 test.after(cerrar);
+
+test('la lista oficial reconoce los nombres de siempre, y cada nombre oficial se lee como él mismo', con(datos(), async (p) => {
+  const r = await p.evaluate(() => ({
+    c: ['Pomelo', 'Limonero Verna', 'Nectarino', 'OV', 'Albaricoqueros y Melocotoneros', 'Limonero, Toronja, pomelo'].map((x) => NOM.eppos('cultivo', x)),
+    p: [['Piojo blanco y ácaros', 'Limonero'], ['Cribado / Monilia / Barrenillo', 'Almendro'], ['Glifodes', 'Olivo'], ['Algo inventado', '']].map(([x, c]) => NOM.eppos('plaga', x, c)),
+    mal: ['cultivo', 'plaga'].flatMap((t) => NOM.lista(t).filter((e) => NOM.oficial(t, e.nombre) !== e.nombre).map((e) => e.nombre)),
+    n: [NOM.lista('cultivo').length, NOM.lista('plaga').length],
+  }));
+  assert.deepEqual(r.c, ['CIDPA', 'CIDLI', 'PRNPS', 'OLVEU', 'PRNAR; PRNPS', 'CIDLI; CIDPA']);
+  assert.deepEqual(r.p, ['ASPDNE; 1ACARO', 'STIGCA; 1MONIG; SCOLAM', 'PALPUN', '']);
+  assert.deepEqual(r.mal, []); assert.deepEqual(r.n, [491, 1395]);
+}));
+
+test('un tratamiento a mano se guarda con los nombres oficiales, y así llega a la hoja', con(datos(), async (p) => {
+  await p.click('.tab[data-tab="tratamientos"]'); await p.click('#fab');
+  await p.click('#rTi [data-v="Fitosanitario"]'); await p.click('#rFi [data-v="F1"]');
+  await p.click('#rCu [aria-pressed="true"]'); await p.click('#rCu [data-otro]');
+  await p.fill('[data-bus="c"]', 'pomelo'); await p.press('[data-bus="c"]', 'Enter');
+  for (const x of ['piojo bl', 'EUTEOR']) { await p.fill('[data-bus="p"]', x); await p.press('[data-bus="p"]', 'Enter'); }
+  await p.fill('#rHa', '1'); await p.selectOption('.lin [data-c="pid"]', 'p2'); await p.fill('.lin [data-c="cant"]', '0,2');
+  await p.selectOption('.lin [data-c="prob"]', { index: 1 }); await p.click('#rOk');
+  assert.match(await p.innerText('#toast'), /Ningún producto va contra «Ácaro oriental»/);
+  await p.selectOption('.lin [data-c="prob"]', ''); await p.click('#rOk');
+  await p.waitForFunction(() => state.trats.length === 2);
+  const f = await p.evaluate(() => { const t = state.trats.find((x) => x.id !== 't1'); return tratTabla().find((r) => r[26] === t.id); });
+  assert.deepEqual([f[3], f[6], f.length], ['Toronja, pomelo', 'Piojo blanco, Aspidiotus nerii; Ácaro oriental, Eutetranychus orientalis', 27]);
+}));
+
+test('una receta con un nombre que no está en la lista no se guarda hasta elegirlo', con(datos(), async (p) => {
+  await p.evaluate(() => openTratForm({ receta: { id: 'r1', fecha: '2026-03-01', fin: null, finNom: '', cultivo: 'Almendros', problema: 'Monilia y cosa rara', plazo: '', cond: '', obs: '', prods: [{ nombre: 'Fito Prueba', dv: '100', du: 'ml', mid: null }] } }));
+  await p.fill('#rFe', '2026-03-05'); await p.click('#rFi [data-v="F2"]'); await p.fill('#rHa', '1'); await p.fill('#rCd', '1000'); await p.click('#rOk');
+  assert.match(await p.innerText('#toast'), /«cosa rara» no está en la lista oficial/);
+  await p.fill('[data-bus="p"]', 'cribado'); await p.press('[data-bus="p"]', 'Enter'); await p.click('#rOk');
+  await p.waitForFunction(() => state.trats.length === 2);
+  assert.deepEqual(await p.evaluate(() => { const t = state.trats.find((x) => x.id !== 't1'); return [t.cultivos, t.problema]; }), [['Almendro'], 'Monilia, Monilinia spp.; Cribado, perdigonado, Wilsonomyces carpophilus']);
+}));
