@@ -30,13 +30,20 @@ function midPropio() {
   for (const c of IX.cli.values()) if (MX.esPropio(c)) return c.id;
   return null;
 }
+/* Nº de registro y materia activa de un producto de la receta; si la receta no los lleva, los de su ficha en Asesor.
+   En Asesor el nº «no» quiere decir que no es un fitosanitario. */
+function fichaAsesor(p, c) {
+  const reg = String(p.reg || c.reg || '').trim(), mismo = !p.reg || p.reg === c.reg;
+  if (MX.norm(reg) === 'no') return { reg: '', ma: '', no: true };
+  return { reg, ma: String(p.ma || (mismo && c.ma) || '').trim(), no: false };
+}
 /* Estado de Asesor → mis prescripciones, con lo justo para confirmarlas. */
 function recetasPropias(s, mid) {
   const mios = new Set(s.clientes.filter((c) => c.mid && c.mid === mid).map((c) => c.id));
-  const midProd = new Map((s.productos || []).map((p) => [MX.norm(p.nombre), p.mid || null]));
+  const cat = new Map((s.productos || []).map((p) => [MX.norm(p.nombre), p]));
   return s.trat.filter((t) => mios.has(t.cli)).map((t) => ({
     id: t.id, fecha: t.fecha, fin: t.fin || null, finNom: t.finNom || '', cultivo: t.cultivo || '', problema: t.problema || '', plazo: t.plazo || '', cond: t.cond || '', obs: t.obs || '',
-    prods: (t.prods || []).filter((p) => p && String(p.nombre || '').trim()).map((p) => ({ nombre: String(p.nombre).trim(), dv: String(p.dv ?? '').trim(), du: p.du || 'L', mid: midProd.get(MX.norm(p.nombre)) || null })),
+    prods: (t.prods || []).filter((p) => p && String(p.nombre || '').trim()).map((p) => { const c = cat.get(MX.norm(p.nombre)) || {}; return { nombre: String(p.nombre).trim(), dv: String(p.dv ?? '').trim(), du: p.du || 'L', mid: c.mid || null, ...fichaAsesor(p, c) }; }),
   }));
 }
 async function leerAsesor(url = as.url, clave = as.clave) {
@@ -52,11 +59,12 @@ async function leerAsesor(url = as.url, clave = as.clave) {
 async function refreshAsesor({ auto = false, manual = false } = {}) {
   if (!asOn() || asRunning) return;
   if (!navigator.onLine) { if (manual) toast('Sin conexión: se comprobará al volver', true); return; }
-  if (auto && as.lastFetch && Date.now() - new Date(as.lastFetch).getTime() < 15 * 60000) return;
+  // `fichas`: lo guardado ya trae nº de registro y materia activa (desde 3.3.1); si no, se vuelve a leer sin esperar
+  if (auto && as.fichas && as.lastFetch && Date.now() - new Date(as.lastFetch).getTime() < 15 * 60000) return;
   asRunning = true; renderAsLine();
   try {
     const antes = porConfirmar().length;
-    as.recetas = await leerAsesor(); as.lastFetch = new Date().toISOString(); as.lastError = '';
+    as.recetas = await leerAsesor(); as.fichas = true; as.lastFetch = new Date().toISOString(); as.lastError = '';
     const n = porConfirmar().length;
     if (n > antes) toast(`Desde Asesor: ${n - antes} ${n - antes === 1 ? 'tratamiento' : 'tratamientos'} por confirmar`);
     else if (manual) toast('Nada nuevo en Asesor');
@@ -159,6 +167,14 @@ function ultimaFicha(pid, nombre) {
   return { reg: '', ma: '' };
 }
 
+/* Lo que pusiste la última vez manda (es tu envase); lo que falte sale de la receta de Asesor (`rp`, su producto). */
+function fichaLinea(pid, nombre, rp) {
+  const u = ultimaFicha(pid, nombre);
+  if (!rp || (u.reg && u.reg !== rp.reg)) return u;
+  return { reg: u.reg || rp.reg || '', ma: u.ma || rp.ma || '' };
+}
+const prodReceta = (r, nombre) => (r && r.prods.find((p) => MX.norm(p.nombre) === MX.norm(nombre))) || null;
+
 /* ---------- Pantalla ---------- */
 function globoTrat() { return porConfirmar().length + porCompletar().length + salidasSueltas().length; }
 function pintarGlobo() {
@@ -222,11 +238,14 @@ function renderTratamientos() {
 let tratKey = 0;
 function openTratForm({ orig = null, receta = null, sueltas = null, copia = null } = {}) {
   const nueva = () => ({ k: ++tratKey, nombre: '', pid: '', elegido: false, dv: '', du: 'L', ud: 'L', cant: '', manual: false, reg: '', ma: '', nofito: false, mov: null, prob: '' });
+  const rec = receta || (orig && orig.receta && as.recetas.find((x) => x.id === orig.receta)) || null;
   const linea = (nombre, mid, dv, du) => {
-    const e = enlaceProd(nombre, mid), u = ultimaFicha(e.pid, nombre);
-    return { ...nueva(), nombre, pid: e.pid, elegido: e.visto, dv: dv || '', du: du || 'L', ud: unidadStock(du || 'L'), reg: u.reg, ma: u.ma, nofito: !!(e.mem && e.mem.nofito) };
+    const e = enlaceProd(nombre, mid), rp = prodReceta(rec, nombre), u = fichaLinea(e.pid, nombre, rp);
+    return { ...nueva(), nombre, pid: e.pid, elegido: e.visto, dv: dv || '', du: du || 'L', ud: unidadStock(du || 'L'), reg: u.reg, ma: u.ma, nofito: !!(e.mem ? e.mem.nofito : rp && rp.no) };
   };
-  const deOrig = (t) => t.prods.map((l) => ({ ...nueva(), ...structuredClone(l), elegido: true, cant: fmtIn(l.cant, 4), manual: true }));
+  // Ya guardado sin nº de registro: se propone el de su receta, sin tocar lo que esté escrito
+  const completa = (l) => { const rp = !l.reg && lineaFito(l) && prodReceta(rec, l.nombre); return rp && rp.reg ? { reg: rp.reg, ma: l.ma || rp.ma || '' } : {}; };
+  const deOrig = (t) => t.prods.map((l) => ({ ...nueva(), ...structuredClone(l), elegido: true, cant: fmtIn(l.cant, 4), manual: true, ...completa(l) }));
   const camp = String(state.settings.campana);
   let f;
   if (orig) f = { ...structuredClone(orig), campana: String(orig.campana), ha: fmtIn(orig.ha, 4), caldo: orig.caldo ? fmtIn(orig.caldo, 1) : '', prods: deOrig(orig) };
@@ -293,7 +312,7 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
       </div>
       <p class="hint" data-info>${infoLinea(l)}</p>
       ${!l.pid && l.elegido ? `<div class="chips wrap" style="margin-bottom:12px"><button type="button" class="chip" data-nofito aria-pressed="${!!l.nofito}">No es fitosanitario (pH, foliar, mojante…)</button></div>` : ''}
-      ${lineaFito(l) ? `<div class="grid2"><label class="fld"><span>Nº de registro</span><input type="text" data-c="reg" value="${esc(l.reg)}" placeholder="El de la etiqueta" autocomplete="off"></label><label class="fld"><span>Materia activa</span><input type="text" data-c="ma" value="${esc(l.ma)}" placeholder="Opcional" autocomplete="off"></label></div>` : ''}
+      ${lineaFito(l) ? `<div class="grid2"><label class="fld"><span>Nº de registro</span><input type="text" data-c="reg" value="${esc(l.reg)}" placeholder="El de la etiqueta" autocomplete="off"></label><label class="fld"><span>Materia activa</span><input type="text" data-c="ma" value="${esc(l.ma)}" placeholder="Opcional" autocomplete="off"></label></div>${l.reg && !l.libre && (prodReceta(rec, l.nombre) || {}).reg === l.reg ? '<p class="hint">Es el nº de la receta de Asesor: comprueba que coincide con tu envase.</p>' : ''}` : ''}
       ${lineaFito(l) && plagas(f).length > 1 ? `<label class="fld"><span>Contra qué va</span><select data-c="prob"><option value="">Todas (${plagas(f).length})</option>${plagas(f).map((y) => `<option value="${esc(plagaTxt(y))}" ${l.prob === plagaTxt(y) ? 'selected' : ''}>${esc(y.e ? y.e.corto : y.txt)}</option>`).join('')}</select></label>` : ''}
     </div>`;
   };
@@ -422,7 +441,7 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
         const v = e.target.value; l.elegido = !!v; l.pid = v === '__sin' ? '' : v;
         if (v === '__sin' && !l.nombre) l.libre = true;
         if (l.pid) { if (l.libre) { l.nombre = ''; l.libre = false; } l.nofito = false; }
-        const u = ultimaFicha(l.pid, l.nombre); l.reg = u.reg; l.ma = u.ma; draw();
+        const u = fichaLinea(l.pid, l.nombre, l.libre ? null : prodReceta(rec, l.nombre)); l.reg = u.reg; l.ma = u.ma; draw();
       };
       d.onclick = (e) => {
         const u = e.target.closest('[data-u]'), q = e.target.closest('[data-quitar]'), n = e.target.closest('[data-nofito]');

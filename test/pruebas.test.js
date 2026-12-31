@@ -225,3 +225,50 @@ test('una receta con un nombre que no está en la lista no se guarda hasta elegi
   await p.waitForFunction(() => state.trats.length === 2);
   assert.deepEqual(await p.evaluate(() => { const t = state.trats.find((x) => x.id !== 't1'); return [t.cultivos, t.problema]; }), [['Almendro'], 'Monilia, Monilinia spp.; Cribado, perdigonado, Wilsonomyces carpophilus']);
 }));
+
+/* Copia inventada de Asesor: nº en la receta, nº solo en el catálogo, y un corrector marcado como «no» fitosanitario */
+const asesor = () => ({
+  clientes: [{ id: 'c1', mid: 'm1' }, { id: 'c2', mid: 'm2' }],
+  productos: [{ nombre: 'Fito Prueba', mid: 'x2', reg: 'ES-00000009', ma: 'Otra' }, { nombre: 'Fito Dos', reg: 'ES-00000002', ma: 'Materia dos' }, { nombre: 'Corrector Prueba', reg: 'no' }],
+  trat: [{ id: 'r1', cli: 'c1', fecha: '2026-03-01', cultivo: 'Limonero', problema: 'Cribado', prods: [
+    { nombre: 'Fito Prueba', dv: '100', du: 'ml', reg: 'ES-00000001', ma: 'Materia uno' }, { nombre: 'Fito Dos', dv: '100', du: 'ml' }, { nombre: 'Corrector Prueba', dv: '50', du: 'ml' }, { nombre: 'Sin Datos', dv: '1', du: 'L' }] },
+  { id: 'r2', cli: 'c2', fecha: '2026-03-01', prods: [] }],
+});
+const campo = (i, c) => `.lin >> nth=${i} >> [data-c="${c}"]`;
+const lineas = (p) => p.$$eval('.lin', (xs) => xs.map((x) => { const v = (c) => x.querySelector(`[data-c="${c}"]`)?.value ?? null; return [v('reg'), v('ma')]; }));
+
+test('al confirmar, el nº de registro y la materia activa llegan de la receta de Asesor', con({ ...datos(), trats: [] }, async (p) => {
+  const n = await p.evaluate((s) => { as.recetas = recetasPropias(s, 'm1'); openTratForm({ receta: as.recetas[0] }); return as.recetas.length; }, asesor());
+  assert.equal(n, 1);
+  assert.deepEqual(await lineas(p), [['ES-00000001', 'Materia uno'], ['ES-00000002', 'Materia dos'], [null, null], ['', '']]);
+  // Al elegir el producto del stock no se pierden, y lo escrito a mano es lo que se guarda
+  await p.selectOption(campo(0, 'pid'), '__sin'); await p.selectOption(campo(0, 'pid'), 'p2');
+  for (const i of [1, 2, 3]) await p.selectOption(campo(i, 'pid'), '__sin');
+  assert.deepEqual(await lineas(p), [['ES-00000001', 'Materia uno'], ['ES-00000002', 'Materia dos'], [null, null], ['', '']]);
+  await p.fill(campo(1, 'reg'), 'ES-00000077');
+  await p.fill('#rFe', '2026-03-05'); await p.click('#rFi [data-v="F2"]'); await p.fill('#rHa', '1'); await p.fill('#rCd', '1000'); await p.click('#rOk');
+  await p.waitForFunction(() => state.trats.length === 1);
+  assert.deepEqual(await p.evaluate(() => state.trats[0].prods.map((l) => [l.reg, l.nofito])), [['ES-00000001', false], ['ES-00000077', false], ['', true], ['', false]]);
+}));
+
+test('el nº que ya pusiste a un producto manda sobre el de la receta', con(datos(), async (p) => {
+  await p.evaluate((s) => { as.recetas = recetasPropias(s, 'm1'); openTratForm({ receta: as.recetas[0] }); }, asesor());
+  assert.deepEqual((await lineas(p))[0], ['ES-00000000', 'Materia de prueba']);
+}));
+
+const sinNum = () => { const d = datos(), t = d.trats[0]; t.receta = 'r1'; t.prods[0].reg = ''; t.prods[0].ma = 'La mía'; return d; };
+test('un tratamiento ya confirmado sin nº propone el de su receta y conserva lo escrito', con(sinNum(), async (p) => {
+  await p.evaluate((s) => { as.recetas = recetasPropias(s, 'm1'); openTratForm({ orig: state.trats[0] }); }, asesor());
+  assert.deepEqual(await lineas(p), [['ES-00000001', 'La mía']]);
+  assert.equal(await p.evaluate(() => state.trats[0].prods[0].reg), '');
+}));
+
+test('las recetas guardadas sin nº se vuelven a leer sin esperar los 15 minutos', con(datos(), async (p) => {
+  const r = await p.evaluate(async (s) => {
+    state.settings.tratDesde = '2026-01-01'; let n = 0;
+    midPropio = () => 'm1'; postScript = async () => { n++; return { ok: true, estado: JSON.stringify(s) }; };
+    as = { ...as, url: 'https://x.invalid', clave: 'k', recetas: [], lastFetch: new Date().toISOString() };
+    await refreshAsesor({ auto: true }); const a = n; await refreshAsesor({ auto: true }); return [a, n, as.recetas[0].prods[0].reg];
+  }, asesor());
+  assert.deepEqual(r, [1, 1, 'ES-00000001']);
+}));
