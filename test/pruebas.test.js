@@ -272,3 +272,14 @@ test('las recetas guardadas sin nº se vuelven a leer sin esperar los 15 minutos
   }, asesor());
   assert.deepEqual(r, [1, 1, 'ES-00000001']);
 }));
+
+test('la concentración llega de Asesor y completa lo que ya estaba sin ella, sin cambiar otra materia escrita a mano', con(sinNum(), async (p) => {
+  const r = await p.evaluate((s) => {
+    s.trat[0].prods[0].ma = 'Materia uno 38%'; as.recetas = recetasPropias(s, 'm1');
+    const l = state.trats[0].prods[0]; l.reg = 'ES-00000001'; const v = [];
+    for (const ma of ['Materia uno', 'La mía', '']) { l.ma = ma; openTratForm({ orig: state.trats[0] }); v.push(document.querySelector('.lin [data-c="ma"]').value); closeSheet(); }
+    l.ma = 'Materia uno'; openTratForm({ receta: as.recetas[0] }); v.push(document.querySelector('.lin [data-c="ma"]').value);
+    return [...v, maCompleta('A + B', 'A 5% + B 0,5%'), maCompleta('Cobre', 'Cobre metal 5%')];
+  }, asesor());
+  assert.deepEqual(r, ['Materia uno 38%', 'La mía', 'Materia uno 38%', 'Materia uno 38%', 'A 5% + B 0,5%', 'Cobre']);
+}));
