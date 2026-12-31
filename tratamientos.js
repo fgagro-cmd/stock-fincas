@@ -168,10 +168,15 @@ function ultimaFicha(pid, nombre) {
 }
 
 /* Lo que pusiste la última vez manda (es tu envase); lo que falte sale de la receta de Asesor (`rp`, su producto). */
+/* La misma materia activa, pero con la concentración que manda Asesor («Abamectina» → «Abamectina 1,8%»). Si es otra, vale la tuya. */
+function maCompleta(mia, suya) {
+  const a = MX.norm(mia).split(' + '), b = MX.norm(suya).split(' + ');
+  return !mia || (a.length === b.length && a.every((x, i) => b[i] === x || (b[i].startsWith(x + ' ') && /^[\d(]/.test(b[i].slice(x.length + 1))))) ? suya || '' : mia;
+}
 function fichaLinea(pid, nombre, rp) {
   const u = ultimaFicha(pid, nombre);
   if (!rp || (u.reg && u.reg !== rp.reg)) return u;
-  return { reg: u.reg || rp.reg || '', ma: u.ma || rp.ma || '' };
+  return { reg: u.reg || rp.reg || '', ma: maCompleta(u.ma, rp.ma) || u.ma };
 }
 const prodReceta = (r, nombre) => (r && r.prods.find((p) => MX.norm(p.nombre) === MX.norm(nombre))) || null;
 
@@ -243,8 +248,8 @@ function openTratForm({ orig = null, receta = null, sueltas = null, copia = null
     const e = enlaceProd(nombre, mid), rp = prodReceta(rec, nombre), u = fichaLinea(e.pid, nombre, rp);
     return { ...nueva(), nombre, pid: e.pid, elegido: e.visto, dv: dv || '', du: du || 'L', ud: unidadStock(du || 'L'), reg: u.reg, ma: u.ma, nofito: !!(e.mem ? e.mem.nofito : rp && rp.no) };
   };
-  // Ya guardado sin nº de registro: se propone el de su receta, sin tocar lo que esté escrito
-  const completa = (l) => { const rp = !l.reg && lineaFito(l) && prodReceta(rec, l.nombre); return rp && rp.reg ? { reg: rp.reg, ma: l.ma || rp.ma || '' } : {}; };
+  // Ya guardado sin nº de registro o sin concentración: se propone lo de su receta, sin tocar lo que esté escrito
+  const completa = (l) => { const rp = lineaFito(l) && prodReceta(rec, l.nombre); return rp && rp.reg && (!l.reg || l.reg === rp.reg) ? { reg: rp.reg, ma: maCompleta(l.ma, rp.ma) || l.ma } : {}; };
   const deOrig = (t) => t.prods.map((l) => ({ ...nueva(), ...structuredClone(l), elegido: true, cant: fmtIn(l.cant, 4), manual: true, ...completa(l) }));
   const camp = String(state.settings.campana);
   let f;
